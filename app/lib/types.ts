@@ -62,12 +62,26 @@ export type Basics = {
   scrapeRuns: ScrapeRun[];
 };
 
+// Claude's suggestion to ignore a transaction, mark an expense shared, or link a payback to one.
+export type MarkSuggestion = {
+  id: number;
+  kind: 'ignore' | 'shared' | 'payback';
+  transaction_id: number;
+  expense_id: number | null;
+  my_share: number | null;
+  reason: string | null;
+};
+
 // Everything the screens need from a data source: Supabase (real) or demo (fake, in memory).
 export interface Api {
   basics(): Promise<Basics>;
   transactions(from: string, to: string): Promise<Txn[]>; // by effective_date, inclusive
   reviewQueue(): Promise<Txn[]>; // not yet verified
   transaction(id: number): Promise<Txn | null>;
+  transactionsByIds(ids: number[]): Promise<Txn[]>;
+  suggestions(): Promise<MarkSuggestion[]>;
+  acceptSuggestion(id: number): Promise<void>;
+  dismissSuggestion(id: number): Promise<void>;
   confirmCategory(txn: number): Promise<void>;
   setCategory(txn: number, category: number | null, note?: string | null): Promise<void>;
   setIgnored(txn: number, ignored: boolean): Promise<void>;

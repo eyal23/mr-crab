@@ -1,7 +1,7 @@
 // Demo mode: obviously fake sample transactions kept in memory, so the app can be tried with no
 // sign-in and no real data. Nothing here is ever written to Supabase.
 import { addMonths, dayStr, daysIn, monthEnd, monthOf, thisMonth, todayStr } from './dates';
-import type { Account, Api, Basics, Budget, BudgetMonth, Category, FixedCost, Txn } from './types';
+import type { Account, Api, Basics, Budget, BudgetMonth, Category, FixedCost, MarkSuggestion, Txn } from './types';
 
 const CATS: [string, Category['kind'], string][] = [
   ['Food', 'expense', '#E8684A'], ['Home', 'expense', '#9270CA'], ['Transport', 'expense', '#5B8FF9'],
@@ -100,8 +100,17 @@ function build() {
   }
   if (dinner) dinner.paid_back = txns.filter((t) => t.payback_for === dinner.id).reduce((x, t) => x + t.charged_amount, 0);
   add(dayStr(current, 1), 2, 'Bank fee refund test (sample)', -3, 'Gifts and other', { ignored: true });
+  // Two suggestions: a third friend's payback for the dinner, and a duplicate to ignore.
+  add(dinnerDay, 1, 'Bit from friend C (sample)', 120, 'Income');
+  const friendC = txns[txns.length - 1];
+  add(dinnerDay, 2, 'Duplicate charge (sample)', -480, 'Going out');
+  const dup = txns[txns.length - 1];
+  const suggestions: MarkSuggestion[] = [];
+  if (dinner && friendC)
+    suggestions.push({ id: 1, kind: 'payback', transaction_id: friendC.id, expense_id: dinner.id, my_share: null, reason: 'Bit from a friend the same day as the group dinner' });
+  if (dup) suggestions.push({ id: 2, kind: 'ignore', transaction_id: dup.id, expense_id: null, my_share: null, reason: 'Same amount and day as the group dinner; looks like a duplicate' });
   txns.sort((a, b) => (a.effective_date < b.effective_date ? 1 : a.effective_date > b.effective_date ? -1 : b.id - a.id));
-  return { categories, accounts, budgetMonths: [plan], budgets, fixedCosts, scrapeRuns: [], txns };
+  return { categories, accounts, budgetMonths: [plan], budgets, fixedCosts, scrapeRuns: [], txns, suggestions };
 }
 
 const db = build();
@@ -111,7 +120,7 @@ const wait = () => new Promise((r) => setTimeout(r, 120));
 export const demoApi: Api = {
   async basics(): Promise<Basics> {
     await wait();
-    const { txns: _t, ...rest } = db;
+    const { txns: _t, suggestions: _s, ...rest } = db;
     return copy(rest);
   },
   async transactions(from, to) {
@@ -124,6 +133,29 @@ export const demoApi: Api = {
   },
   async transaction(id) {
     return copy(db.txns.find((t) => t.id === id) ?? null);
+  },
+  async transactionsByIds(ids) {
+    return copy(db.txns.filter((t) => ids.includes(t.id)));
+  },
+  async suggestions() {
+    return copy(db.suggestions);
+  },
+  async acceptSuggestion(id) {
+    const s = db.suggestions.find((x) => x.id === id);
+    if (!s) return;
+    if (s.kind === 'ignore') await demoApi.setIgnored(s.transaction_id, true);
+    else if (s.kind === 'shared') {
+      await demoApi.setShared(s.transaction_id, true);
+      if (s.my_share !== null) await demoApi.setMyShare(s.transaction_id, s.my_share);
+    } else {
+      const e = db.txns.find((x) => x.id === s.expense_id);
+      if (e && !e.shared) await demoApi.setShared(e.id, true);
+      await demoApi.linkPayback(s.transaction_id, s.expense_id);
+    }
+    db.suggestions = db.suggestions.filter((x) => x.id !== id);
+  },
+  async dismissSuggestion(id) {
+    db.suggestions = db.suggestions.filter((x) => x.id !== id);
   },
   async confirmCategory(id) {
     const t = db.txns.find((x) => x.id === id);

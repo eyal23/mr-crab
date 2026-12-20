@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 
 import { demoApi } from './demoApi';
 import { isConfigured, supabaseApi } from './supabaseApi';
-import type { Api, Basics, Category, Txn } from './types';
+import type { Api, Basics, Category, MarkSuggestion, Txn } from './types';
 
 // Demo mode: a build with EXPO_PUBLIC_DEMO=1, or a build with no Supabase settings.
 export const isDemo = process.env.EXPO_PUBLIC_DEMO === '1' || !isConfigured;
@@ -28,11 +28,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let live = true;
-    Promise.all([api.basics(), api.reviewQueue()])
-      .then(([b, q]) => {
+    Promise.all([api.basics(), api.reviewQueue(), api.suggestions()])
+      .then(([b, q, sg]) => {
         if (!live) return;
         setBasics(b);
-        setReviewCount(q.length);
+        setReviewCount(q.length + sg.length);
         setError(null);
       })
       .catch((e) => live && setError(String(e?.message ?? e)));
@@ -94,6 +94,27 @@ export function useReviewQueue(): Txn[] | null {
     };
   }, [version]);
   return q;
+}
+
+// Claude's pending ignore / shared / payback suggestions, with the transactions they name.
+export function useSuggestions(): { items: MarkSuggestion[]; txns: Map<number, Txn> } | null {
+  const { version } = useStore();
+  const [data, setData] = useState<{ items: MarkSuggestion[]; txns: Map<number, Txn> } | null>(null);
+  useEffect(() => {
+    let live = true;
+    api
+      .suggestions()
+      .then(async (items) => {
+        const ids = [...new Set(items.flatMap((s) => [s.transaction_id, ...(s.expense_id !== null ? [s.expense_id] : [])]))];
+        const txns = await api.transactionsByIds(ids);
+        if (live) setData({ items, txns: new Map(txns.map((t) => [t.id, t])) });
+      })
+      .catch(() => live && setData({ items: [], txns: new Map() }));
+    return () => {
+      live = false;
+    };
+  }, [version]);
+  return data;
 }
 
 // The month shown on Trans., Stats and Budget is shared, like Money Manager.

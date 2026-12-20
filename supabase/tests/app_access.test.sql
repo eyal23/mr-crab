@@ -147,5 +147,38 @@ do $$ begin
   begin perform 1 from finance.transaction_marks; raise exception 'writer read marks'; exception when insufficient_privilege then null; end;
 end $$;
 reset role;
+
+-- Claude's ignore / shared / payback suggestions
+insert into finance.transactions (account_id, source_key, txn_date, description, charged_amount, status)
+select id, k, date '2026-12-03', d, amt, 'completed' from finance.accounts,
+  (values ('s7', 'SAMPLE pizza for three', -300.00), ('s8', 'SAMPLE Bit from Dana', 100.00), ('s9', 'SAMPLE duplicate', -20.00)) v(k, d, amt);
+select finance.propose_marks(jsonb_build_array(
+  jsonb_build_object('kind', 'payback', 'transaction_id', (select id from finance.transactions where source_key = 's8'),
+                     'expense_id', (select id from finance.transactions where source_key = 's7'), 'reason', 'next day'),
+  jsonb_build_object('kind', 'ignore', 'transaction_id', (select id from finance.transactions where source_key = 's9')),
+  jsonb_build_object('kind', 'shared', 'transaction_id', (select id from finance.transactions where source_key = 's8')))) as marks \gset
+select 1 / (:marks = 2)::int as two_suggestions_expected;  -- shared on an income is skipped
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000b"}', true);
+do $$ begin assert (select count(*) from public.fin_mark_suggestions) = 0, 'stranger sees suggestions'; end $$;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000a"}', true);
+do $$
+declare pay bigint := (select id from public.fin_mark_suggestions where kind = 'payback');
+        ign bigint := (select id from public.fin_mark_suggestions where kind = 'ignore');
+        pizza bigint := (select id from public.fin_transactions where description like '%pizza%');
+begin
+  assert (select count(*) from public.fin_mark_suggestions) = 2, 'owner sees 2';
+  perform public.fin_accept_suggestion(pay);
+  assert (select shared and paid_back = 100 from public.fin_transactions where id = pizza), 'payback applied, expense shared';
+  perform public.fin_dismiss_suggestion(ign);
+  assert (select count(*) from public.fin_mark_suggestions) = 0, 'none pending';
+  begin insert into finance.mark_suggestions (kind, transaction_id) values ('ignore', pizza); raise exception 'owner inserted';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+select set_config('request.jwt.claims', '', true);
+-- a dismissed suggestion is not proposed again
+select 1 / (finance.propose_marks(jsonb_build_array(jsonb_build_object('kind', 'ignore',
+  'transaction_id', (select id from finance.transactions where source_key = 's9')))) = 0)::int as dismissed_not_reproposed;
 select 'ALL TESTS PASSED';
 rollback;

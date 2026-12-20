@@ -3,10 +3,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { Pressable } from 'react-native';
 import { Text, View } from 'react-native';
 
+import { SuggestionCard } from '@/components/SuggestionCard';
 import { Button, Card, CategoryChip, Dot, Empty, ErrorText, Label, Screen, TitleBar } from '@/components/ui';
 import { dateLabel } from '@/lib/dates';
 import { accountName, foreign, money } from '@/lib/format';
-import { api, useReviewQueue, useStore } from '@/lib/store';
+import { api, useReviewQueue, useStore, useSuggestions } from '@/lib/store';
 import { useC } from '@/lib/theme';
 import type { Txn } from '@/lib/types';
 
@@ -15,6 +16,14 @@ export default function Review() {
   const C = useC();
   const { basics, cats, run, error } = useStore();
   const queue = useReviewQueue();
+  const sugg = useSuggestions();
+  const [doneSugg, setDoneSugg] = useState<Set<number>>(new Set());
+  useEffect(() => setDoneSugg(new Set()), [sugg]);
+  const suggItems = useMemo(() => (sugg?.items ?? []).filter((x) => !doneSugg.has(x.id)), [sugg, doneSugg]);
+  function decide(id: number, fn: () => Promise<void>) {
+    setDoneSugg((d) => new Set(d).add(id));
+    run(fn);
+  }
   const [done, setDone] = useState<Set<number>>(new Set());
   const [changing, setChanging] = useState<number | null>(null);
   useEffect(() => setDone(new Set()), [queue]);
@@ -30,14 +39,25 @@ export default function Review() {
 
   const noAccess = basics !== null && basics.categories.length === 0;
   return (
-    <Screen header={<TitleBar title="Review" right={<Text style={{ color: C.textDim }}>{items.length ? `${items.length} to check` : ''}</Text>} />}>
+    <Screen header={<TitleBar title="Review" right={<Text style={{ color: C.textDim }}>{items.length + suggItems.length ? `${items.length + suggItems.length} to check` : ''}</Text>} />}>
       <ErrorText text={error} />
       {noAccess ? (
         <Empty text="This account can't see the finance data yet. Open More to see its account id, and ask Claude to give it access." />
-      ) : queue === null ? null : items.length === 0 ? (
+      ) : queue === null ? null : items.length === 0 && suggItems.length === 0 ? (
         <Empty text="All caught up. Every transaction has a category you've checked." />
       ) : (
-        items.slice(0, 30).map((t) => {
+        <>
+        {suggItems.slice(0, 20).map((x) => (
+          <SuggestionCard
+            key={`s${x.id}`}
+            s={x}
+            txns={sugg!.txns}
+            onConfirm={() => decide(x.id, () => api.acceptSuggestion(x.id))}
+            onDismiss={() => decide(x.id, () => api.dismissSuggestion(x.id))}
+          />
+        ))}
+        {suggItems.length > 20 ? <Text style={{ color: C.textDim, textAlign: 'center', marginTop: 10 }}>{suggItems.length - 20} more suggestions after these</Text> : null}
+        {items.slice(0, 30).map((t) => {
           const proposed = t.category_id !== null ? cats.get(t.category_id) : undefined;
           const open = changing === t.id || !proposed;
           return (
@@ -103,7 +123,8 @@ export default function Review() {
               ) : null}
             </Card>
           );
-        })
+        })}
+        </>
       )}
       {items.length > 30 ? <Text style={{ color: C.textDim, textAlign: 'center', marginTop: 16 }}>{items.length - 30} more after these</Text> : null}
     </Screen>

@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { Platform } from 'react-native';
 
-import type { Api, Basics, Txn } from './types';
+import type { Api, Basics, MarkSuggestion, Txn } from './types';
 
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const key = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -97,6 +97,21 @@ export const supabaseApi: Api = {
   async transaction(id) {
     const rows = check(await supabase.from('fin_transactions').select(TXN_COLS).eq('id', id).limit(1));
     return (rows as any[]).length ? txn((rows as any[])[0]) : null;
+  },
+  async transactionsByIds(ids) {
+    if (!ids.length) return [];
+    const rows = check(await supabase.from('fin_transactions').select(TXN_COLS).in('id', ids));
+    return (rows as any[]).map(txn);
+  },
+  async suggestions() {
+    const res = await supabase.from('fin_mark_suggestions').select('*').order('created_at', { ascending: false }).limit(500);
+    return optional<any>(res).map((r): MarkSuggestion => ({ ...r, my_share: num(r.my_share), expense_id: num(r.expense_id) }));
+  },
+  async acceptSuggestion(id) {
+    check(await supabase.rpc('fin_accept_suggestion', { p_id: id }));
+  },
+  async dismissSuggestion(id) {
+    check(await supabase.rpc('fin_dismiss_suggestion', { p_id: id }));
   },
   async confirmCategory(id) {
     check(await supabase.rpc('fin_confirm_category', { p_transaction: id }));
