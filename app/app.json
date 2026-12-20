@@ -1,0 +1,30 @@
+{
+  "expo": {
+    "name": "Mr Crab",
+    "slug": "mr-crab",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "mrcrab",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.eyal23.mrcrab"
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "name": "Mr Crab",
+      "shortName": "Mr Crab",
+      "themeColor": "#F7F5F2",
+      "backgroundColor": "#F7F5F2",
+      "favicon": "./web/favicon.png"
+    },
+    "plugins": [
+      "expo-router"
+    ],
+    "experiments": {
+      "baseUrl": "/mr-crab"
+    },
+    "icon": "./web/icon-512.png"
+  }
+}

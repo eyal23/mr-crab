@@ -1,0 +1,6 @@
+node_modules/
+.expo/
+dist/
+dist-demo/
+.env
+expo-env.d.ts

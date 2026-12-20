@@ -1,0 +1,73 @@
+export type Kind = 'expense' | 'income' | 'excluded';
+
+export type Category = { id: number; name: string; parent: number | null; kind: Kind; color: string | null; sort: number };
+
+export type Account = {
+  id: number;
+  company: string;
+  account_last4: string;
+  label: string | null;
+  balance: number | null;
+  balance_at: string | null;
+};
+
+export type Txn = {
+  id: number;
+  account_id: number;
+  company: string;
+  account_label: string | null;
+  account_last4: string;
+  txn_date: string; // YYYY-MM-DD
+  processed_date: string | null;
+  effective_date: string; // the day it counts on (installments: the charge date)
+  description: string;
+  memo: string | null;
+  charged_amount: number; // negative = money out
+  original_amount: number | null;
+  original_currency: string | null;
+  installment_no: number | null;
+  installment_total: number | null;
+  status: 'completed' | 'pending';
+  txn_type: string | null;
+  category_id: number | null;
+  category_source: 'rule' | 'manual' | 'claude' | null;
+  verified: boolean;
+  note: string | null;
+};
+
+export type BudgetMonth = { month: string; net_income: number; savings: number | null; draft: boolean; note: string | null };
+export type Budget = { month: string; category_id: number; amount: number };
+export type FixedCost = {
+  id: number;
+  name: string;
+  amount: number;
+  category_id: number | null;
+  active_from: string;
+  active_to: string | null;
+  sort: number;
+};
+export type ScrapeRun = { id: number; company: string; started_at: string; ok: boolean; error_type: string | null; txn_count: number | null };
+
+export type Basics = {
+  categories: Category[];
+  accounts: Account[];
+  budgetMonths: BudgetMonth[];
+  budgets: Budget[];
+  fixedCosts: FixedCost[];
+  scrapeRuns: ScrapeRun[];
+};
+
+// Everything the screens need from a data source: Supabase (real) or demo (fake, in memory).
+export interface Api {
+  basics(): Promise<Basics>;
+  transactions(from: string, to: string): Promise<Txn[]>; // by effective_date, inclusive
+  reviewQueue(): Promise<Txn[]>; // not yet verified
+  transaction(id: number): Promise<Txn | null>;
+  confirmCategory(txn: number): Promise<void>;
+  setCategory(txn: number, category: number | null, note?: string | null): Promise<void>;
+  saveCategory(c: { id: number | null; name: string; kind: Kind; color: string | null }): Promise<void>;
+  deleteCategory(id: number): Promise<void>;
+  savePlan(month: string, netIncome: number, savings: number | null, draft: boolean, amounts: Record<number, number>): Promise<void>;
+  saveFixedCost(f: { id: number | null; name: string; amount: number; category_id: number | null }): Promise<void>;
+  endFixedCost(id: number): Promise<void>;
+}

@@ -1,0 +1,110 @@
+import { createClient } from '@supabase/supabase-js';
+import { Platform } from 'react-native';
+
+import type { Api, Basics, Txn } from './types';
+
+const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
+const key = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+export const isConfigured = Boolean(url && key);
+
+// The publishable key is meant to ship in the app: every finance table is behind RLS and only the
+// owner's signed-in account can read it. Never put the service role key here.
+export const supabase = createClient(url ?? 'http://localhost', key ?? 'missing', {
+  auth: {
+    storage: typeof localStorage === 'undefined' ? undefined : localStorage,
+    autoRefreshToken: true,
+    persistSession: true,
+    detectSessionInUrl: Platform.OS === 'web',
+  },
+});
+
+const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+
+function check<T>(res: { data: T | null; error: { message: string } | null }): T {
+  if (res.error) throw new Error(res.error.message);
+  return res.data as T;
+}
+
+function txn(r: Record<string, unknown>): Txn {
+  return {
+    ...(r as unknown as Txn),
+    charged_amount: Number(r.charged_amount),
+    original_amount: num(r.original_amount),
+  };
+}
+
+const TXN_COLS =
+  'id,account_id,company,account_label,account_last4,txn_date,processed_date,effective_date,description,memo,charged_amount,original_amount,original_currency,installment_no,installment_total,status,txn_type,category_id,category_source,verified,note';
+
+export const supabaseApi: Api = {
+  async basics(): Promise<Basics> {
+    const [categories, accounts, budgetMonths, budgets, fixedCosts, scrapeRuns] = await Promise.all([
+      supabase.from('fin_categories').select('*').order('sort').order('name'),
+      supabase.from('fin_accounts').select('*').order('company'),
+      supabase.from('fin_budget_months').select('*').order('month'),
+      supabase.from('fin_budgets').select('*'),
+      supabase.from('fin_fixed_costs').select('*').order('sort').order('id'),
+      supabase.from('fin_scrape_runs').select('*').order('started_at', { ascending: false }).limit(50),
+    ]);
+    return {
+      categories: check(categories),
+      accounts: check(accounts).map((a: any) => ({ ...a, balance: num(a.balance) })),
+      budgetMonths: check(budgetMonths).map((m: any) => ({ ...m, net_income: Number(m.net_income), savings: num(m.savings) })),
+      budgets: check(budgets).map((b: any) => ({ ...b, amount: Number(b.amount) })),
+      fixedCosts: check(fixedCosts).map((f: any) => ({ ...f, amount: Number(f.amount) })),
+      scrapeRuns: check(scrapeRuns),
+    };
+  },
+  async transactions(from, to) {
+    const rows = check(
+      await supabase
+        .from('fin_transactions')
+        .select(TXN_COLS)
+        .gte('effective_date', from)
+        .lte('effective_date', to)
+        .order('effective_date', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(5000),
+    );
+    return (rows as any[]).map(txn);
+  },
+  async reviewQueue() {
+    const rows = check(
+      await supabase
+        .from('fin_transactions')
+        .select(TXN_COLS)
+        .eq('verified', false)
+        .order('effective_date', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(1000),
+    );
+    return (rows as any[]).map(txn);
+  },
+  async transaction(id) {
+    const rows = check(await supabase.from('fin_transactions').select(TXN_COLS).eq('id', id).limit(1));
+    return (rows as any[]).length ? txn((rows as any[])[0]) : null;
+  },
+  async confirmCategory(id) {
+    check(await supabase.rpc('fin_confirm_category', { p_transaction: id }));
+  },
+  async setCategory(id, category, note = null) {
+    check(await supabase.rpc('fin_set_category', { p_transaction: id, p_category: category, p_note: note }));
+  },
+  async saveCategory(c) {
+    check(await supabase.rpc('fin_save_category', { p_id: c.id, p_name: c.name, p_parent: null, p_kind: c.kind, p_color: c.color }));
+  },
+  async deleteCategory(id) {
+    check(await supabase.rpc('fin_delete_category', { p_id: id }));
+  },
+  async savePlan(month, netIncome, savings, draft, amounts) {
+    check(
+      await supabase.rpc('fin_save_plan', { p_month: month, p_net_income: netIncome, p_savings: savings, p_draft: draft, p_amounts: amounts }),
+    );
+  },
+  async saveFixedCost(f) {
+    check(await supabase.rpc('fin_save_fixed_cost', { p_id: f.id, p_name: f.name, p_amount: f.amount, p_category: f.category_id }));
+  },
+  async endFixedCost(id) {
+    check(await supabase.rpc('fin_end_fixed_cost', { p_id: id }));
+  },
+};

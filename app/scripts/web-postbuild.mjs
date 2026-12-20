@@ -1,0 +1,48 @@
+// After `expo export --platform web`: make dist/ an installable home-screen web app for GitHub Pages.
+// Usage: node scripts/web-postbuild.mjs dist /mr-crab
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const [dist = 'dist', base = '/mr-crab'] = process.argv.slice(2);
+const b = base.replace(/\/$/, '');
+if (!existsSync(join(dist, '_expo'))) throw new Error('export looks wrong: no _expo folder');
+
+copyFileSync('web/icon-512.png', join(dist, 'icon-512.png'));
+copyFileSync('web/icon-180.png', join(dist, 'apple-touch-icon.png'));
+writeFileSync(join(dist, '.nojekyll'), ''); // let Pages serve the _expo folder
+writeFileSync(
+  join(dist, 'manifest.webmanifest'),
+  JSON.stringify(
+    {
+      name: 'Mr Crab',
+      short_name: 'Mr Crab',
+      start_url: `${b}/`,
+      scope: `${b}/`,
+      display: 'standalone',
+      background_color: '#F7F5F2',
+      theme_color: '#EF5B47',
+      icons: [{ src: `${b}/icon-512.png`, sizes: '512x512', type: 'image/png', purpose: 'any maskable' }],
+    },
+    null,
+    2,
+  ),
+);
+
+const head = [
+  `<style>html, body, #root { height: 100%; } body { background-color: #F7F5F2; } @media (prefers-color-scheme: dark) { body { background-color: #111214; } }</style>`,
+  `<link rel="manifest" href="${b}/manifest.webmanifest">`,
+  `<link rel="apple-touch-icon" href="${b}/apple-touch-icon.png">`,
+  `<meta name="apple-mobile-web-app-capable" content="yes">`,
+  `<meta name="mobile-web-app-capable" content="yes">`,
+  `<meta name="apple-mobile-web-app-title" content="Mr Crab">`,
+  `<meta name="apple-mobile-web-app-status-bar-style" content="default">`,
+  `<meta name="robots" content="noindex">`,
+].join('\n    ');
+
+const indexPath = join(dist, 'index.html');
+let html = readFileSync(indexPath, 'utf8');
+html = html.replace(/<meta name="viewport"[^>]*>/, '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">');
+html = html.replace('</head>', `    ${head}\n  </head>`);
+writeFileSync(indexPath, html);
+writeFileSync(join(dist, '404.html'), html); // deep links (e.g. /mr-crab/budget) load the app too
+console.log('web app ready in', dist);
