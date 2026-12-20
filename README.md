@@ -80,7 +80,13 @@ select finance.propose_marks('[
   {"kind": "payback", "transaction_id": 3, "expense_id": 2, "reason": "Bit from a friend the next day"}]'::jsonb);
 ```
 
+A payback can name several expenses at once, with optional amounts in the same order (null = automatic):
+`{"kind": "payback", "transaction_id": 3, "expense_ids": [2, 5, 9], "amounts": [24, null, null]}`.
+
 Rows land in `finance.mark_suggestions` as `pending` and show on the Review tab. Confirm applies one
 (a payback also marks its expense shared); Dismiss marks it `dismissed`, and it isn't proposed again.
 Already-true marks and already-pending suggestions are skipped. Applied state lives in
-`finance.transaction_marks` (ignored, shared, my_share) and `finance.paybacks` (income_id -> expense_id).
+`finance.transaction_marks` (ignored, shared, my_share) and `finance.paybacks` (income_id, expense_id,
+optional amount; one income can pay back many expenses). `finance.payback_allocations` works out how much
+of each income goes to each expense: set amounts first, then the rest oldest expense first, up to what's
+owed on each, with any leftover on the newest.

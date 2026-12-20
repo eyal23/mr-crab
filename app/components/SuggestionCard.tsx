@@ -39,7 +39,8 @@ export function SuggestionCard({ s, txns, onConfirm, onDismiss }: {
 }) {
   const C = useC();
   const t = txns.get(s.transaction_id);
-  const e = s.expense_id !== null ? txns.get(s.expense_id) : undefined;
+  const ids = s.expense_ids ?? (s.expense_id !== null ? [s.expense_id] : []);
+  const expenses = ids.map((id, i) => ({ e: txns.get(id), amount: s.amounts?.[i] ?? null })).filter((x) => x.e);
   if (!t) return null;
   return (
     <Card style={{ borderWidth: 1.5, borderColor: C.accentSoft }}>
@@ -47,12 +48,18 @@ export function SuggestionCard({ s, txns, onConfirm, onDismiss }: {
       <View style={{ marginTop: 8 }}>
         <TxnLine t={t} big />
       </View>
-      {s.kind === 'payback' && e ? (
+      {s.kind === 'payback' && expenses.length ? (
         <View style={{ marginTop: 10, padding: 10, borderRadius: 10, backgroundColor: C.chip }}>
           <Text style={{ color: C.textDim, fontSize: 12, marginBottom: 4 }}>
-            For {e.shared ? 'the shared expense' : 'this expense, which becomes shared'}
+            {expenses.length === 1 ? 'For this expense' : `For these ${expenses.length} expenses`}
+            {expenses.some((x) => !x.e!.shared) ? ' (marked shared when you confirm)' : ''}
           </Text>
-          <TxnLine t={e} />
+          {expenses.map(({ e, amount }) => (
+            <View key={e!.id} style={{ marginTop: 6 }}>
+              <TxnLine t={e!} />
+              {amount !== null ? <Text style={{ color: C.textDim, fontSize: 12 }}>{money(amount)} of this payment</Text> : null}
+            </View>
+          ))}
         </View>
       ) : null}
       {s.kind === 'shared' && s.my_share !== null ? (

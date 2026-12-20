@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { Platform } from 'react-native';
 
-import type { Api, Basics, MarkSuggestion, Txn } from './types';
+import type { Api, Basics, MarkSuggestion, PaybackLink, Txn } from './types';
 
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const key = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -35,6 +35,7 @@ function txn(r: Record<string, unknown>): Txn {
     ignored: Boolean(r.ignored),
     shared: Boolean(r.shared),
     payback_for: num(r.payback_for),
+    payback_expense_ids: Array.isArray(r.payback_expense_ids) ? (r.payback_expense_ids as unknown[]).map(Number) : null,
   };
 }
 
@@ -46,7 +47,7 @@ function optional<T>(res: { data: T[] | null; error: { message: string } | null 
 }
 
 const TXN_COLS =
-  'id,account_id,company,account_label,account_last4,txn_date,processed_date,effective_date,description,memo,charged_amount,original_amount,original_currency,installment_no,installment_total,status,txn_type,category_id,category_source,verified,note,ignored,shared,payback_for,paid_back,my_share';
+  'id,account_id,company,account_label,account_last4,txn_date,processed_date,effective_date,description,memo,charged_amount,original_amount,original_currency,installment_no,installment_total,status,txn_type,category_id,category_source,verified,note,ignored,shared,payback_for,paid_back,my_share,payback_expense_ids';
 
 export const supabaseApi: Api = {
   async basics(): Promise<Basics> {
@@ -105,7 +106,15 @@ export const supabaseApi: Api = {
   },
   async suggestions() {
     const res = await supabase.from('fin_mark_suggestions').select('*').order('created_at', { ascending: false }).limit(500);
-    return optional<any>(res).map((r): MarkSuggestion => ({ ...r, my_share: num(r.my_share), expense_id: num(r.expense_id) }));
+    return optional<any>(res).map(
+      (r): MarkSuggestion => ({
+        ...r,
+        my_share: num(r.my_share),
+        expense_id: num(r.expense_id),
+        expense_ids: Array.isArray(r.expense_ids) ? r.expense_ids.map(Number) : r.expense_id != null ? [Number(r.expense_id)] : null,
+        amounts: Array.isArray(r.amounts) ? r.amounts.map((a: unknown) => (a === null ? null : Number(a))) : null,
+      }),
+    );
   },
   async acceptSuggestion(id) {
     check(await supabase.rpc('fin_accept_suggestion', { p_id: id }));
@@ -130,6 +139,16 @@ export const supabaseApi: Api = {
   },
   async linkPayback(income, expense) {
     check(await supabase.rpc('fin_link_payback', { p_income: income, p_expense: expense }));
+  },
+  async paybackLinks(id) {
+    const rows = check(await supabase.from('fin_paybacks').select('*').or(`income_id.eq.${id},expense_id.eq.${id}`));
+    return (rows as any[]).map((r): PaybackLink => ({ income_id: Number(r.income_id), expense_id: Number(r.expense_id), amount: num(r.amount), applied: Number(r.applied) }));
+  },
+  async addPayback(income, expense, amount) {
+    check(await supabase.rpc('fin_add_payback', { p_income: income, p_expense: expense, p_amount: amount }));
+  },
+  async removePayback(income, expense) {
+    check(await supabase.rpc('fin_remove_payback', { p_income: income, p_expense: expense }));
   },
   async saveCategory(c) {
     check(await supabase.rpc('fin_save_category', { p_id: c.id, p_name: c.name, p_parent: null, p_kind: c.kind, p_color: c.color }));

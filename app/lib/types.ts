@@ -38,7 +38,12 @@ export type Txn = {
   payback_for: number | null; // this income pays back that shared expense
   paid_back: number; // for a shared expense: total of its linked paybacks
   my_share: number | null; // for a shared expense: the owner's own part, if set
+  payback_expense_ids: number[] | null; // for a payback: every shared expense it pays back
 };
+
+// One link between a payback (income) and a shared expense. amount null = split automatically;
+// applied = how much of the income goes to this expense.
+export type PaybackLink = { income_id: number; expense_id: number; amount: number | null; applied: number };
 
 export type BudgetMonth = { month: string; net_income: number; savings: number | null; draft: boolean; note: string | null };
 export type Budget = { month: string; category_id: number; amount: number };
@@ -68,6 +73,8 @@ export type MarkSuggestion = {
   kind: 'ignore' | 'shared' | 'payback';
   transaction_id: number;
   expense_id: number | null;
+  expense_ids: number[] | null;
+  amounts: (number | null)[] | null;
   my_share: number | null;
   reason: string | null;
 };
@@ -88,6 +95,9 @@ export interface Api {
   setShared(txn: number, shared: boolean): Promise<void>;
   setMyShare(txn: number, myShare: number | null): Promise<void>;
   linkPayback(income: number, expense: number | null): Promise<void>;
+  paybackLinks(txn: number): Promise<PaybackLink[]>; // links where txn is the income or the expense
+  addPayback(income: number, expense: number, amount: number | null): Promise<void>;
+  removePayback(income: number, expense: number): Promise<void>;
   saveCategory(c: { id: number | null; name: string; kind: Kind; color: string | null }): Promise<void>;
   deleteCategory(id: number): Promise<void>;
   savePlan(month: string, netIncome: number, savings: number | null, draft: boolean, amounts: Record<number, number>): Promise<void>;

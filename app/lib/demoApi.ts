@@ -1,7 +1,7 @@
 // Demo mode: obviously fake sample transactions kept in memory, so the app can be tried with no
 // sign-in and no real data. Nothing here is ever written to Supabase.
 import { addMonths, dayStr, daysIn, monthEnd, monthOf, thisMonth, todayStr } from './dates';
-import type { Account, Api, Basics, Budget, BudgetMonth, Category, FixedCost, MarkSuggestion, Txn } from './types';
+import type { Account, Api, Basics, Budget, BudgetMonth, Category, FixedCost, MarkSuggestion, PaybackLink, Txn } from './types';
 
 const CATS: [string, Category['kind'], string][] = [
   ['Food', 'expense', '#E8684A'], ['Home', 'expense', '#9270CA'], ['Transport', 'expense', '#5B8FF9'],
@@ -40,6 +40,7 @@ function build() {
   }));
 
   const r = rng(42);
+  const links: { income_id: number; expense_id: number; amount: number | null }[] = [];
   const txns: Txn[] = [];
   const today = todayStr();
   const current = thisMonth();
@@ -58,7 +59,7 @@ function build() {
       category_id: proposed ? cat(category!) : null,
       category_source: proposed ? (verified ? 'manual' : 'claude') : null,
       verified: proposed && verified, note: null,
-      ignored: false, shared: false, payback_for: null, paid_back: 0, my_share: null, ...extra,
+      ignored: false, shared: false, payback_for: null, paid_back: 0, my_share: null, payback_expense_ids: null, ...extra,
     });
   };
   const pick = <T,>(xs: T[]) => xs[Math.floor(r() * xs.length)];
@@ -96,9 +97,9 @@ function build() {
   add(dinnerDay, 2, 'Group dinner (sample)', -480, 'Going out', { shared: true, my_share: 120, verified: true, category_source: 'manual' });
   const dinner = txns[txns.length - 1];
   for (const who of ['A', 'B']) {
-    add(dinnerDay, 1, `Bit from friend ${who} (sample)`, 120, 'Income', { payback_for: dinner?.id ?? null });
+    add(dinnerDay, 1, `Bit from friend ${who} (sample)`, 120, 'Income');
+    if (dinner) links.push({ income_id: txns[txns.length - 1].id, expense_id: dinner.id, amount: null });
   }
-  if (dinner) dinner.paid_back = txns.filter((t) => t.payback_for === dinner.id).reduce((x, t) => x + t.charged_amount, 0);
   add(dayStr(current, 1), 2, 'Bank fee refund test (sample)', -3, 'Gifts and other', { ignored: true });
   // Two suggestions: a third friend's payback for the dinner, and a duplicate to ignore.
   add(dinnerDay, 1, 'Bit from friend C (sample)', 120, 'Income');
@@ -107,20 +108,64 @@ function build() {
   const dup = txns[txns.length - 1];
   const suggestions: MarkSuggestion[] = [];
   if (dinner && friendC)
-    suggestions.push({ id: 1, kind: 'payback', transaction_id: friendC.id, expense_id: dinner.id, my_share: null, reason: 'Bit from a friend the same day as the group dinner' });
-  if (dup) suggestions.push({ id: 2, kind: 'ignore', transaction_id: dup.id, expense_id: null, my_share: null, reason: 'Same amount and day as the group dinner; looks like a duplicate' });
+    suggestions.push({ id: 1, kind: 'payback', transaction_id: friendC.id, expense_id: dinner.id, expense_ids: [dinner.id], amounts: null, my_share: null, reason: 'Bit from a friend the same day as the group dinner' });
+  if (dup) suggestions.push({ id: 2, kind: 'ignore', transaction_id: dup.id, expense_id: null, expense_ids: null, amounts: null, my_share: null, reason: 'Same amount and day as the group dinner; looks like a duplicate' });
   txns.sort((a, b) => (a.effective_date < b.effective_date ? 1 : a.effective_date > b.effective_date ? -1 : b.id - a.id));
-  return { categories, accounts, budgetMonths: [plan], budgets, fixedCosts, scrapeRuns: [], txns, suggestions };
+  return { categories, accounts, budgetMonths: [plan], budgets, fixedCosts, scrapeRuns: [], txns, suggestions, links };
 }
 
 const db = build();
+recompute();
+
+// Same rule as the database: set amounts first, then each income's rest goes to its expenses oldest
+// first, up to what's owed on each; the newest one takes any leftover.
+function allocations(): PaybackLink[] {
+  const byId = new Map(db.txns.map((t) => [t.id, t]));
+  const setOnExpense = new Map<number, number>();
+  const setOnIncome = new Map<number, number>();
+  for (const l of db.links)
+    if (l.amount !== null) {
+      setOnExpense.set(l.expense_id, (setOnExpense.get(l.expense_id) ?? 0) + l.amount);
+      setOnIncome.set(l.income_id, (setOnIncome.get(l.income_id) ?? 0) + l.amount);
+    }
+  const out: PaybackLink[] = db.links.filter((l) => l.amount !== null).map((l) => ({ ...l, applied: l.amount! }));
+  const incomes = [...new Set(db.links.filter((l) => l.amount === null).map((l) => l.income_id))];
+  for (const inc of incomes) {
+    const auto = db.links
+      .filter((l) => l.income_id === inc && l.amount === null)
+      .sort((a, b) => (byId.get(a.expense_id)!.txn_date < byId.get(b.expense_id)!.txn_date ? -1 : 1) || a.expense_id - b.expense_id);
+    let remaining = Math.max(0, (byId.get(inc)?.charged_amount ?? 0) - (setOnIncome.get(inc) ?? 0));
+    auto.forEach((l, i) => {
+      const e = byId.get(l.expense_id)!;
+      const need = Math.max(0, -e.charged_amount - (e.my_share ?? 0) - (setOnExpense.get(e.id) ?? 0));
+      let applied = Math.min(need, remaining);
+      remaining -= applied;
+      if (i === auto.length - 1) {
+        applied += remaining;
+        remaining = 0;
+      }
+      out.push({ ...l, applied });
+    });
+  }
+  return out;
+}
+
+function recompute() {
+  const alloc = allocations();
+  for (const t of db.txns) {
+    const asIncome = db.links.filter((l) => l.income_id === t.id).map((l) => l.expense_id).sort((a, b) => a - b);
+    t.payback_expense_ids = asIncome.length ? asIncome : null;
+    t.payback_for = asIncome.length ? asIncome[0] : null;
+    t.paid_back = alloc.filter((a) => a.expense_id === t.id).reduce((s, a) => s + a.applied, 0);
+  }
+}
 const copy = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 const wait = () => new Promise((r) => setTimeout(r, 120));
 
 export const demoApi: Api = {
   async basics(): Promise<Basics> {
     await wait();
-    const { txns: _t, suggestions: _s, ...rest } = db;
+    const { txns: _t, suggestions: _s, links: _l, ...rest } = db;
     return copy(rest);
   },
   async transactions(from, to) {
@@ -148,9 +193,12 @@ export const demoApi: Api = {
       await demoApi.setShared(s.transaction_id, true);
       if (s.my_share !== null) await demoApi.setMyShare(s.transaction_id, s.my_share);
     } else {
-      const e = db.txns.find((x) => x.id === s.expense_id);
-      if (e && !e.shared) await demoApi.setShared(e.id, true);
-      await demoApi.linkPayback(s.transaction_id, s.expense_id);
+      const ids = s.expense_ids ?? (s.expense_id !== null ? [s.expense_id] : []);
+      for (const [i, eid] of ids.entries()) {
+        const e = db.txns.find((x) => x.id === eid);
+        if (e && !e.shared) await demoApi.setShared(e.id, true);
+        await demoApi.addPayback(s.transaction_id, eid, s.amounts?.[i] ?? null);
+      }
     }
     db.suggestions = db.suggestions.filter((x) => x.id !== id);
   },
@@ -178,23 +226,35 @@ export const demoApi: Api = {
     if (!t || (shared && t.charged_amount >= 0)) throw new Error('only an expense can be shared');
     t.shared = shared;
     if (!shared) {
-      for (const i of db.txns) if (i.payback_for === id) i.payback_for = null;
-      t.paid_back = 0;
+      db.links = db.links.filter((l) => l.expense_id !== id);
       t.my_share = null;
     }
+    recompute();
   },
   async setMyShare(id, myShare) {
     const t = db.txns.find((x) => x.id === id);
     if (t) t.my_share = myShare;
+    recompute();
   },
   async linkPayback(income, expense) {
-    const i = db.txns.find((x) => x.id === income);
-    if (!i) return;
-    const old = i.payback_for;
-    i.payback_for = expense;
-    for (const e of db.txns)
-      if (e.id === old || e.id === expense)
-        e.paid_back = db.txns.filter((x) => x.payback_for === e.id).reduce((s, x) => s + x.charged_amount, 0);
+    if (expense === null) {
+      db.links = db.links.filter((l) => l.income_id !== income);
+      recompute();
+    } else await demoApi.addPayback(income, expense, null);
+  },
+  async paybackLinks(id) {
+    return copy(allocations().filter((l) => l.income_id === id || l.expense_id === id));
+  },
+  async addPayback(income, expense, amount) {
+    const e = db.txns.find((x) => x.id === expense);
+    if (!e?.shared) throw new Error('mark the expense as shared first');
+    db.links = db.links.filter((l) => !(l.income_id === income && l.expense_id === expense));
+    db.links.push({ income_id: income, expense_id: expense, amount });
+    recompute();
+  },
+  async removePayback(income, expense) {
+    db.links = db.links.filter((l) => !(l.income_id === income && l.expense_id === expense));
+    recompute();
   },
   async saveCategory(c) {
     if (c.id === null) {

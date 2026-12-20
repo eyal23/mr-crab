@@ -105,7 +105,7 @@ export function useSuggestions(): { items: MarkSuggestion[]; txns: Map<number, T
     api
       .suggestions()
       .then(async (items) => {
-        const ids = [...new Set(items.flatMap((s) => [s.transaction_id, ...(s.expense_id !== null ? [s.expense_id] : [])]))];
+        const ids = [...new Set(items.flatMap((s) => [s.transaction_id, ...(s.expense_ids ?? (s.expense_id !== null ? [s.expense_id] : []))]))];
         const txns = await api.transactionsByIds(ids);
         if (live) setData({ items, txns: new Map(txns.map((t) => [t.id, t])) });
       })

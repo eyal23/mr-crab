@@ -180,5 +180,55 @@ select set_config('request.jwt.claims', '', true);
 -- a dismissed suggestion is not proposed again
 select 1 / (finance.propose_marks(jsonb_build_array(jsonb_build_object('kind', 'ignore',
   'transaction_id', (select id from finance.transactions where source_key = 's9')))) = 0)::int as dismissed_not_reproposed;
+
+-- One income resolving several shared expenses
+insert into finance.transactions (account_id, source_key, txn_date, description, charged_amount, status)
+select id, k, d::date, ds, amt, 'completed' from finance.accounts,
+  (values ('t1', '2026-10-05', 'SAMPLE Tami4 Oct', -72.00), ('t2', '2026-11-05', 'SAMPLE Tami4 Nov', -72.00),
+          ('t3', '2026-12-05', 'SAMPLE Tami4 Dec', -72.00), ('t4', '2026-12-10', 'SAMPLE roommate settles', 100.00)) v(k, d, ds, amt);
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000a"}', true);
+do $$
+declare oct bigint := (select id from public.fin_transactions where description like '%Tami4 Oct');
+        nov bigint := (select id from public.fin_transactions where description like '%Tami4 Nov');
+        dec_ bigint := (select id from public.fin_transactions where description like '%Tami4 Dec');
+        rm bigint := (select id from public.fin_transactions where description like '%roommate%');
+begin
+  perform public.fin_set_shared(oct, true); perform public.fin_set_my_share(oct, 24);
+  perform public.fin_set_shared(nov, true); perform public.fin_set_my_share(nov, 24);
+  perform public.fin_set_shared(dec_, true); perform public.fin_set_my_share(dec_, 24);
+  perform public.fin_add_payback(rm, oct, null);
+  perform public.fin_add_payback(rm, nov, null);
+  perform public.fin_add_payback(rm, dec_, null);
+  -- 100 split oldest first: 48, 48, then 4 to December
+  assert (select paid_back from public.fin_transactions where id = oct) = 48, 'oct 48';
+  assert (select paid_back from public.fin_transactions where id = nov) = 48, 'nov 48';
+  assert (select paid_back from public.fin_transactions where id = dec_) = 4, 'dec 4';
+  assert (select cardinality(payback_expense_ids) from public.fin_transactions where id = rm) = 3, '3 links';
+  -- a set amount takes priority
+  perform public.fin_add_payback(rm, dec_, 40);
+  assert (select paid_back from public.fin_transactions where id = dec_) = 40, 'dec set 40';
+  assert (select paid_back from public.fin_transactions where id = oct) = 48, 'oct still 48';
+  assert (select paid_back from public.fin_transactions where id = nov) = 12, 'nov gets the rest';
+  perform public.fin_remove_payback(rm, dec_);
+  assert (select cardinality(payback_expense_ids) from public.fin_transactions where id = rm) = 2, '2 links';
+end $$;
+reset role;
+select set_config('request.jwt.claims', '', true);
+-- an aggregate suggestion, confirmed in one go
+select finance.propose_marks(jsonb_build_array(jsonb_build_object('kind', 'payback',
+  'transaction_id', (select id from finance.transactions where source_key = 't4'),
+  'expense_ids', jsonb_build_array((select id from finance.transactions where source_key = 't1'),
+                                   (select id from finance.transactions where source_key = 't3')),
+  'amounts', jsonb_build_array(null, 30)))) as agg \gset
+select 1 / (:agg = 1)::int as one_aggregate_suggestion;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000a"}', true);
+do $$ begin
+  perform public.fin_accept_suggestion((select id from public.fin_mark_suggestions where cardinality(expense_ids) = 2));
+  assert (select paid_back from public.fin_transactions where description like '%Tami4 Dec') = 30, 'dec 30 from suggestion';
+end $$;
+reset role;
+select set_config('request.jwt.claims', '', true);
 select 'ALL TESTS PASSED';
 rollback;
