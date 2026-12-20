@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Card, Icon, Label, Screen, TitleBar } from '@/components/ui';
 import { accountName, COMPANY, money } from '@/lib/format';
@@ -16,6 +17,12 @@ export default function More() {
     if (!isDemo) supabase.auth.getUser().then(({ data }) => setUser(data.user ? { id: data.user.id, email: data.user.email } : null));
   }, []);
 
+  const insets = useSafeAreaInsets();
+  // Screen measurements, to compare with the iPhone's real size when the layout looks off.
+  const screenInfo =
+    Platform.OS === 'web' && typeof window !== 'undefined'
+      ? `Screen ${window.screen.width}×${window.screen.height} · window ${window.innerWidth}×${window.innerHeight} · app ${document.getElementById('root')?.clientHeight ?? '?'} · insets ${Math.round(insets.top)}/${Math.round(insets.bottom)}`
+      : null;
   const lastRun = new Map<string, { at: string; ok: boolean; error: string | null }>();
   for (const r of basics?.scrapeRuns ?? []) if (!lastRun.has(r.company)) lastRun.set(r.company, { at: r.started_at, ok: r.ok, error: r.error_type });
 
@@ -76,6 +83,7 @@ export default function More() {
             <Text selectable style={{ color: C.textFaint, marginTop: 4, fontSize: 12 }}>
               Account id: {user?.id}
             </Text>
+            {screenInfo ? <Text style={{ color: C.textFaint, marginTop: 4, fontSize: 11 }}>{screenInfo}</Text> : null}
             <Pressable onPress={() => supabase.auth.signOut()} style={{ marginTop: 14 }}>
               <Text style={{ color: C.expense, fontWeight: '700', fontSize: 15 }}>Sign out</Text>
             </Pressable>

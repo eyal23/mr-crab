@@ -30,9 +30,10 @@ writeFileSync(
 
 // Opened from the iPhone home screen, the page fills the whole screen under the status bar
 // (black-translucent), and the app pads by env(safe-area-inset-*) through react-native-safe-area-context.
-// The page is exactly the screen's height (100%), so the tab bar sits above the home bar.
+// iOS can report a page height taller than the visible screen there, which pushed the tab bar below the
+// bottom edge. Pinning the app to the screen's four edges lets the browser size it to what's visible.
 const head = [
-  `<style>html, body, #root { height: 100%; } body { background-color: #F7F5F2; } @media (prefers-color-scheme: dark) { body { background-color: #111214; } }</style>`,
+  `<style>html, body { height: 100%; margin: 0; overflow: hidden; } #root { position: fixed; top: 0; right: 0; bottom: 0; left: 0; height: auto !important; } body { background-color: #F7F5F2; } @media (prefers-color-scheme: dark) { body { background-color: #111214; } }</style>`,
   `<link rel="manifest" href="${b}/manifest.webmanifest">`,
   `<link rel="apple-touch-icon" href="${b}/apple-touch-icon.png">`,
   `<meta name="apple-mobile-web-app-capable" content="yes">`,
