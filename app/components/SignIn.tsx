@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Button, Field } from '@/components/ui';
+import { Button, Field, StatusStrip } from '@/components/ui';
 import { supabase } from '@/lib/supabaseApi';
 import { useC } from '@/lib/theme';
 
@@ -29,7 +29,8 @@ export function SignIn() {
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: C.bg }}>
-      <View style={{ flex: 1, justifyContent: 'center', padding: 24, paddingTop: insets.top }}>
+      <StatusStrip height={insets.top} />
+      <View style={{ flex: 1, justifyContent: 'center', padding: 24 }}>
         <Text style={{ color: C.accent, fontSize: 34, fontWeight: '800' }}>Mr Crab</Text>
         <Text style={{ color: C.textDim, fontSize: 15, marginTop: 6 }}>Your transactions, categories and budget.</Text>
         <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />

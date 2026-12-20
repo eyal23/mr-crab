@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
 
@@ -37,7 +37,8 @@ export function Screen({ children, scroll = true, header }: { children: ReactNod
   const C = useC();
   const insets = useSafeAreaInsets();
   return (
-    <View style={{ flex: 1, backgroundColor: C.bg, paddingTop: insets.top }}>
+    <View style={{ flex: 1, backgroundColor: C.bg }}>
+      <StatusStrip height={insets.top} />
       {isDemo ? <DemoBanner /> : null}
       {header}
       {scroll ? (
@@ -49,6 +50,15 @@ export function Screen({ children, scroll = true, header }: { children: ReactNod
       )}
     </View>
   );
+}
+
+// The area behind the iPhone status bar. Its text is white (black-translucent), so the strip is the
+// accent colour in light mode and the page colour in dark mode.
+export function StatusStrip({ height }: { height: number }) {
+  const C = useC();
+  const dark = useColorScheme() === 'dark';
+  if (!height) return null;
+  return <View style={{ height, backgroundColor: dark ? C.bg : C.accent }} />;
 }
 
 function DemoBanner() {
