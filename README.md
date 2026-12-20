@@ -70,3 +70,17 @@ EXPO_PUBLIC_DEMO=1 npx expo start --web   # sample data, no sign-in
 3. Add that account as the owner: `insert into finance.owners (user_id) values ('<user id>');`
    (More shows the account id).
 4. In Supabase: Authentication > Sign In / Providers > turn off "Allow new users to sign up".
+
+## Claude's ignore and resolve suggestions
+
+```sql
+select finance.propose_marks('[
+  {"kind": "ignore",  "transaction_id": 1, "reason": "duplicate of the Bit entry"},
+  {"kind": "shared",  "transaction_id": 2, "my_share": 120, "reason": "dinner for four"},
+  {"kind": "payback", "transaction_id": 3, "expense_id": 2, "reason": "Bit from a friend the next day"}]'::jsonb);
+```
+
+Rows land in `finance.mark_suggestions` as `pending` and show on the Review tab. Confirm applies one
+(a payback also marks its expense shared); Dismiss marks it `dismissed`, and it isn't proposed again.
+Already-true marks and already-pending suggestions are skipped. Applied state lives in
+`finance.transaction_marks` (ignored, shared, my_share) and `finance.paybacks` (income_id -> expense_id).
