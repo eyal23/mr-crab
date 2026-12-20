@@ -3,10 +3,23 @@ import type { Basics, Budget, BudgetMonth, Category, FixedCost, Txn } from './ty
 
 // Excluded categories (card bill payment, own transfers, savings) count as neither income nor spending,
 // so a card purchase isn't counted twice. Uncategorized money goes by its sign.
+// Ignored transactions and paybacks (incomes linked to a shared expense) count nowhere either.
 export function countsAs(t: Txn, cats: Map<number, Category>): 'income' | 'expense' | 'excluded' {
+  if (t.ignored || t.payback_for !== null) return 'excluded';
   const c = t.category_id !== null ? cats.get(t.category_id) : undefined;
   if (c?.kind === 'excluded') return 'excluded';
   return t.charged_amount >= 0 ? 'income' : 'expense';
+}
+
+// What a transaction costs or brings in: a shared expense counts net of what came back.
+export const net = (t: Txn) => (t.shared ? t.charged_amount + t.paid_back : t.charged_amount);
+
+// A shared expense's state: how much is still owed to the owner, if their share is set.
+export function sharedStatus(t: Txn): { back: number; open: number | null; resolved: boolean } {
+  const back = t.paid_back;
+  if (t.my_share === null) return { back, open: null, resolved: false };
+  const open = Math.max(0, -t.charged_amount - t.my_share - back);
+  return { back, open, resolved: open < 0.005 };
 }
 
 export type Totals = { income: number; expense: number; total: number };
@@ -16,8 +29,8 @@ export function totals(txns: Txn[], cats: Map<number, Category>): Totals {
   let expense = 0;
   for (const t of txns) {
     const k = countsAs(t, cats);
-    if (k === 'income') income += t.charged_amount;
-    else if (k === 'expense') expense -= t.charged_amount;
+    if (k === 'income') income += net(t);
+    else if (k === 'expense') expense -= net(t);
   }
   return { income, expense, total: income - expense };
 }
@@ -43,7 +56,7 @@ export function slices(txns: Txn[], cats: Map<number, Category>, side: 'income' 
     const c = t.category_id !== null ? cats.get(t.category_id) : undefined;
     const key = c ? c.id : null;
     const s = m.get(key) ?? { id: key, name: c?.name ?? 'Uncategorized', color: c?.color ?? UNCAT_COLOR, amount: 0, count: 0 };
-    s.amount += side === 'expense' ? -t.charged_amount : t.charged_amount;
+    s.amount += side === 'expense' ? -net(t) : net(t);
     s.count += 1;
     m.set(key, s);
   }
@@ -83,13 +96,14 @@ export function budgetView(month: string, b: Basics, txns: Txn[]): BudgetView {
   let unbudgetedSpent = 0;
   for (const t of txns) {
     if (monthOf(t.effective_date) !== month) continue;
+    if (t.ignored || t.payback_for !== null) continue;
     const c = t.category_id !== null ? cats.get(t.category_id) : undefined;
     if (!c) {
-      if (t.charged_amount < 0) unbudgetedSpent -= t.charged_amount;
+      if (t.charged_amount < 0) unbudgetedSpent -= net(t);
       continue;
     }
     if (c.kind !== 'expense') continue;
-    spent.set(c.id, (spent.get(c.id) ?? 0) - t.charged_amount);
+    spent.set(c.id, (spent.get(c.id) ?? 0) - net(t));
   }
   const lines: BudgetLine[] = b.categories
     .filter((c) => c.kind === 'expense')

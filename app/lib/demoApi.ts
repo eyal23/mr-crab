@@ -57,7 +57,8 @@ function build() {
       installment_no: null, installment_total: null, status: date >= today ? 'pending' : 'completed', txn_type: 'normal',
       category_id: proposed ? cat(category!) : null,
       category_source: proposed ? (verified ? 'manual' : 'claude') : null,
-      verified: proposed && verified, note: null, ...extra,
+      verified: proposed && verified, note: null,
+      ignored: false, shared: false, payback_for: null, paid_back: 0, my_share: null, ...extra,
     });
   };
   const pick = <T,>(xs: T[]) => xs[Math.floor(r() * xs.length)];
@@ -90,6 +91,15 @@ function build() {
       if (r() < 0.02) add(date, 2, 'Refund (sample)', 30 + r() * 100, 'Shopping');
     }
   }
+  // A shared dinner with two paybacks so far (one more friend still owes).
+  const dinnerDay = dayStr(current, Math.max(1, Math.min(8, Number(today.slice(8, 10)))));
+  add(dinnerDay, 2, 'Group dinner (sample)', -480, 'Going out', { shared: true, my_share: 120, verified: true, category_source: 'manual' });
+  const dinner = txns[txns.length - 1];
+  for (const who of ['A', 'B']) {
+    add(dinnerDay, 1, `Bit from friend ${who} (sample)`, 120, 'Income', { payback_for: dinner?.id ?? null });
+  }
+  if (dinner) dinner.paid_back = txns.filter((t) => t.payback_for === dinner.id).reduce((x, t) => x + t.charged_amount, 0);
+  add(dayStr(current, 1), 2, 'Bank fee refund test (sample)', -3, 'Gifts and other', { ignored: true });
   txns.sort((a, b) => (a.effective_date < b.effective_date ? 1 : a.effective_date > b.effective_date ? -1 : b.id - a.id));
   return { categories, accounts, budgetMonths: [plan], budgets, fixedCosts, scrapeRuns: [], txns };
 }
@@ -110,7 +120,7 @@ export const demoApi: Api = {
   },
   async reviewQueue() {
     await wait();
-    return copy(db.txns.filter((t) => !t.verified));
+    return copy(db.txns.filter((t) => !t.verified && !t.ignored && t.payback_for === null));
   },
   async transaction(id) {
     return copy(db.txns.find((t) => t.id === id) ?? null);
@@ -126,6 +136,33 @@ export const demoApi: Api = {
     t.category_source = category === null ? null : 'manual';
     t.verified = category !== null;
     if (note !== null) t.note = note;
+  },
+  async setIgnored(id, ignored) {
+    const t = db.txns.find((x) => x.id === id);
+    if (t) t.ignored = ignored;
+  },
+  async setShared(id, shared) {
+    const t = db.txns.find((x) => x.id === id);
+    if (!t || (shared && t.charged_amount >= 0)) throw new Error('only an expense can be shared');
+    t.shared = shared;
+    if (!shared) {
+      for (const i of db.txns) if (i.payback_for === id) i.payback_for = null;
+      t.paid_back = 0;
+      t.my_share = null;
+    }
+  },
+  async setMyShare(id, myShare) {
+    const t = db.txns.find((x) => x.id === id);
+    if (t) t.my_share = myShare;
+  },
+  async linkPayback(income, expense) {
+    const i = db.txns.find((x) => x.id === income);
+    if (!i) return;
+    const old = i.payback_for;
+    i.payback_for = expense;
+    for (const e of db.txns)
+      if (e.id === old || e.id === expense)
+        e.paid_back = db.txns.filter((x) => x.payback_for === e.id).reduce((s, x) => s + x.charged_amount, 0);
   },
   async saveCategory(c) {
     if (c.id === null) {

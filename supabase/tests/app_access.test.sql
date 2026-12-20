@@ -107,5 +107,45 @@ do $$ begin
   begin insert into finance.budgets values ('2027-02-01', 1, 1); raise exception 'writer wrote budget'; exception when insufficient_privilege then null; end;
 end $$;
 reset role;
+
+-- Ignored and shared transactions, as the owner
+insert into finance.transactions (account_id, source_key, txn_date, description, charged_amount, status)
+select id, k, date '2026-12-02', d, amt, 'completed' from finance.accounts,
+  (values ('s4', 'SAMPLE dinner for four', -400.00), ('s5', 'SAMPLE friend pays back', 100.00), ('s6', 'SAMPLE fee', -5.00)) v(k, d, amt);
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000a"}', true);
+do $$
+declare dinner bigint := (select id from public.fin_transactions where description like '%dinner%');
+        back bigint := (select id from public.fin_transactions where description like '%pays back');
+        fee bigint := (select id from public.fin_transactions where description like '%fee');
+begin
+  begin perform public.fin_link_payback(back, dinner); raise exception 'linked to an unshared expense';
+  exception when raise_exception then if sqlerrm not like '%shared first%' then raise; end if; end;
+  perform public.fin_set_shared(dinner, true);
+  perform public.fin_link_payback(back, dinner);
+  assert (select paid_back from public.fin_transactions where id = dinner) = 100, 'paid back 100';
+  assert (select payback_for from public.fin_transactions where id = back) = dinner, 'payback linked';
+  begin perform public.fin_set_shared(back, true); raise exception 'shared an income';
+  exception when raise_exception then if sqlerrm not like '%only an expense%' then raise; end if; end;
+  perform public.fin_set_my_share(dinner, 100);
+  assert (select my_share from public.fin_transactions where id = dinner) = 100, 'my share';
+  perform public.fin_set_ignored(fee, true);
+  assert (select ignored from public.fin_transactions where id = fee), 'ignored';
+  perform public.fin_set_shared(dinner, false);
+  assert (select payback_for from public.fin_transactions where id = back) is null, 'unshare unlinks';
+end $$;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000b"}', true);
+do $$ begin
+  assert (select count(*) from finance.transaction_marks) = 0, 'stranger sees marks';
+  begin perform public.fin_set_ignored(1, true); raise exception 'stranger marked';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+select set_config('request.jwt.claims', '', true);
+set local role scraper_writer;
+do $$ begin
+  begin perform 1 from finance.transaction_marks; raise exception 'writer read marks'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
 select 'ALL TESTS PASSED';
 rollback;

@@ -30,6 +30,11 @@ function txn(r: Record<string, unknown>): Txn {
     ...(r as unknown as Txn),
     charged_amount: Number(r.charged_amount),
     original_amount: num(r.original_amount),
+    paid_back: Number(r.paid_back ?? 0),
+    my_share: num(r.my_share),
+    ignored: Boolean(r.ignored),
+    shared: Boolean(r.shared),
+    payback_for: num(r.payback_for),
   };
 }
 
@@ -41,7 +46,7 @@ function optional<T>(res: { data: T[] | null; error: { message: string } | null 
 }
 
 const TXN_COLS =
-  'id,account_id,company,account_label,account_last4,txn_date,processed_date,effective_date,description,memo,charged_amount,original_amount,original_currency,installment_no,installment_total,status,txn_type,category_id,category_source,verified,note';
+  'id,account_id,company,account_label,account_last4,txn_date,processed_date,effective_date,description,memo,charged_amount,original_amount,original_currency,installment_no,installment_total,status,txn_type,category_id,category_source,verified,note,ignored,shared,payback_for,paid_back,my_share';
 
 export const supabaseApi: Api = {
   async basics(): Promise<Basics> {
@@ -81,6 +86,8 @@ export const supabaseApi: Api = {
         .from('fin_transactions')
         .select(TXN_COLS)
         .eq('verified', false)
+        .eq('ignored', false)
+        .is('payback_for', null)
         .order('effective_date', { ascending: false })
         .order('id', { ascending: false })
         .limit(1000),
@@ -96,6 +103,18 @@ export const supabaseApi: Api = {
   },
   async setCategory(id, category, note = null) {
     check(await supabase.rpc('fin_set_category', { p_transaction: id, p_category: category, p_note: note }));
+  },
+  async setIgnored(id, ignored) {
+    check(await supabase.rpc('fin_set_ignored', { p_transaction: id, p_ignored: ignored }));
+  },
+  async setShared(id, shared) {
+    check(await supabase.rpc('fin_set_shared', { p_transaction: id, p_shared: shared }));
+  },
+  async setMyShare(id, myShare) {
+    check(await supabase.rpc('fin_set_my_share', { p_transaction: id, p_my_share: myShare }));
+  },
+  async linkPayback(income, expense) {
+    check(await supabase.rpc('fin_link_payback', { p_income: income, p_expense: expense }));
   },
   async saveCategory(c) {
     check(await supabase.rpc('fin_save_category', { p_id: c.id, p_name: c.name, p_parent: null, p_kind: c.kind, p_color: c.color }));

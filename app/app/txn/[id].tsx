@@ -2,6 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 
+import { SharedSection } from '@/components/SharedSection';
 import { Button, Card, CategoryChip, Field, Label, Screen, TitleBar } from '@/components/ui';
 import { dateLabel } from '@/lib/dates';
 import { accountName, foreign, money } from '@/lib/format';
@@ -69,6 +70,7 @@ export default function TxnDetail() {
           <Button kind="plain" title="Save note" style={{ marginTop: 10 }} onPress={() => run(() => api.setCategory(t.id, c.id, note || null))} />
         ) : null}
       </Card>
+      <SharedSection t={t} />
       <Button kind="plain" title="Done" style={{ margin: 12 }} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
     </Screen>
   );

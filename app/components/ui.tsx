@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
 
 import { addMonths, monthLabel } from '@/lib/dates';
+import { sharedStatus } from '@/lib/calc';
 import { accountName, foreign, money } from '@/lib/format';
 import { isDemo, useMonth } from '@/lib/store';
 import { useC } from '@/lib/theme';
@@ -220,14 +221,16 @@ export function ErrorText({ text }: { text: string | null }) {
 export function TxnRow({ t, cats, onPress }: { t: Txn; cats: Map<number, Category>; onPress?: () => void }) {
   const C = useC();
   const c = t.category_id !== null ? cats.get(t.category_id) : undefined;
-  const color = c?.kind === 'excluded' ? C.textDim : t.charged_amount >= 0 ? C.income : C.expense;
+  const muted = t.ignored || c?.kind === 'excluded' || t.payback_for !== null;
+  const color = muted ? C.textFaint : t.charged_amount >= 0 ? C.income : C.expense;
+  const tag = txnTag(t);
   return (
-    <Pressable onPress={onPress ?? (() => router.push(`/txn/${t.id}`))} style={[s.row, { borderTopColor: C.border }]}>
+    <Pressable onPress={onPress ?? (() => router.push(`/txn/${t.id}`))} style={[s.row, { borderTopColor: C.border }, t.ignored && { opacity: 0.6 }]}>
       <View style={{ width: 96, flexDirection: 'row', alignItems: 'center' }}>
         <Dot color={c?.color ?? C.textFaint} size={8} />
         <Text style={{ color: c ? C.textDim : C.textFaint, fontSize: 12, marginLeft: 5, flexShrink: 1 }} numberOfLines={2}>
           {c?.name ?? 'No category'}
-          {c && !t.verified ? ' ?' : ''}
+          {c && !t.verified && !t.ignored && t.payback_for === null ? ' ?' : ''}
         </Text>
       </View>
       <View style={{ flex: 1, marginHorizontal: 8 }}>
@@ -240,10 +243,28 @@ export function TxnRow({ t, cats, onPress }: { t: Txn; cats: Map<number, Categor
           {t.status === 'pending' ? ' · pending' : ''}
           {t.original_currency && t.original_currency !== 'ILS' && t.original_amount !== null ? ` · ${foreign(t.original_amount, t.original_currency)}` : ''}
         </Text>
+        {tag ? (
+          <View style={{ flexDirection: 'row', marginTop: 4 }}>
+            <View style={{ backgroundColor: tag.tone === 'ok' ? C.ok : tag.tone === 'warn' ? C.warn : C.chip, borderRadius: 5, paddingHorizontal: 6, paddingVertical: 1 }}>
+              <Text style={{ color: tag.tone === 'plain' ? C.textDim : '#1C1D21', fontSize: 11, fontWeight: '700' }}>{tag.text}</Text>
+            </View>
+          </View>
+        ) : null}
       </View>
-      <Text style={{ color, fontSize: 15, fontWeight: '600' }}>{money(t.charged_amount)}</Text>
+      <Text style={{ color, fontSize: 15, fontWeight: '600', textDecorationLine: t.ignored ? 'line-through' : 'none' }}>{money(t.charged_amount)}</Text>
     </Pressable>
   );
+}
+
+// The small label under a transaction: ignored, payback, or how a shared expense stands.
+export function txnTag(t: Txn): { text: string; tone: 'ok' | 'warn' | 'plain' } | null {
+  if (t.ignored) return { text: 'Ignored', tone: 'plain' };
+  if (t.payback_for !== null) return { text: 'Payback for a shared expense', tone: 'plain' };
+  if (!t.shared) return null;
+  const st = sharedStatus(t);
+  if (st.resolved) return { text: `Shared · resolved, ${money(st.back)} back`, tone: 'ok' };
+  if (st.open !== null) return { text: `Shared · ${money(st.open)} still owed`, tone: 'warn' };
+  return { text: st.back > 0 ? `Shared · ${money(st.back)} back` : 'Shared', tone: 'warn' };
 }
 
 // Donut chart for category shares.

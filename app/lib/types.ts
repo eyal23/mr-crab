@@ -33,6 +33,11 @@ export type Txn = {
   category_source: 'rule' | 'manual' | 'claude' | null;
   verified: boolean;
   note: string | null;
+  ignored: boolean; // shows in lists, counts nowhere
+  shared: boolean; // an expense paid for others
+  payback_for: number | null; // this income pays back that shared expense
+  paid_back: number; // for a shared expense: total of its linked paybacks
+  my_share: number | null; // for a shared expense: the owner's own part, if set
 };
 
 export type BudgetMonth = { month: string; net_income: number; savings: number | null; draft: boolean; note: string | null };
@@ -65,6 +70,10 @@ export interface Api {
   transaction(id: number): Promise<Txn | null>;
   confirmCategory(txn: number): Promise<void>;
   setCategory(txn: number, category: number | null, note?: string | null): Promise<void>;
+  setIgnored(txn: number, ignored: boolean): Promise<void>;
+  setShared(txn: number, shared: boolean): Promise<void>;
+  setMyShare(txn: number, myShare: number | null): Promise<void>;
+  linkPayback(income: number, expense: number | null): Promise<void>;
   saveCategory(c: { id: number | null; name: string; kind: Kind; color: string | null }): Promise<void>;
   deleteCategory(id: number): Promise<void>;
   savePlan(month: string, netIncome: number, savings: number | null, draft: boolean, amounts: Record<number, number>): Promise<void>;

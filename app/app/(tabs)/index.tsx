@@ -1,4 +1,6 @@
+import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
+import { Pressable } from 'react-native';
 import { Text, View } from 'react-native';
 
 import { Button, Card, CategoryChip, Dot, Empty, ErrorText, Label, Screen, TitleBar } from '@/components/ui';
@@ -82,6 +84,15 @@ export default function Review() {
                   <Label>No guess yet, pick one</Label>
                 </View>
               )}
+
+              <View style={{ flexDirection: 'row', marginTop: 10 }}>
+                <Pressable onPress={() => act(t, () => api.setIgnored(t.id, true))} hitSlop={8} style={{ marginRight: 18 }}>
+                  <Text style={{ color: C.textDim, fontWeight: '600' }}>Ignore</Text>
+                </Pressable>
+                <Pressable onPress={() => router.push(`/txn/${t.id}`)} hitSlop={8}>
+                  <Text style={{ color: C.textDim, fontWeight: '600' }}>{t.charged_amount >= 0 ? 'Payback for a shared expense…' : 'Shared expense…'}</Text>
+                </Pressable>
+              </View>
 
               {open ? (
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 10, marginHorizontal: -4 }}>
