@@ -20,7 +20,12 @@
       "favicon": "./web/favicon.png"
     },
     "plugins": [
-      "expo-router"
+      [
+        "expo-router",
+        {
+          "asyncRoutes": false
+        }
+      ]
     ],
     "experiments": {
       "baseUrl": "/mr-crab"

@@ -32,7 +32,23 @@ writeFileSync(
 // (black-translucent), and the app pads by env(safe-area-inset-*) through react-native-safe-area-context.
 // iOS can report a page height taller than the visible screen there, which pushed the tab bar below the
 // bottom edge. Pinning the app to the screen's four edges lets the browser size it to what's visible.
+// If a cached page points at a bundle that a newer deploy replaced, its script fails to load: reload
+// once from the server instead of showing a broken app.
+const staleGuard = `<script>
+(function () {
+  var key = 'mr-crab-reloaded';
+  window.addEventListener('error', function (e) {
+    var t = e.target;
+    if (!t || t.tagName !== 'SCRIPT') return;
+    try { if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, '1'); } catch (_) { return; }
+    location.replace(location.pathname + '?v=' + Date.now());
+  }, true);
+  window.addEventListener('load', function () { setTimeout(function () { try { sessionStorage.removeItem(key); } catch (_) {} }, 5000); });
+})();
+</script>`;
+
 const head = [
+  staleGuard,
   `<style>html, body { height: 100%; margin: 0; overflow: hidden; } #root { position: fixed; top: 0; right: 0; bottom: 0; left: 0; height: auto !important; } body { background-color: #F7F5F2; } @media (prefers-color-scheme: dark) { body { background-color: #111214; } }</style>`,
   `<link rel="manifest" href="${b}/manifest.webmanifest">`,
   `<link rel="apple-touch-icon" href="${b}/apple-touch-icon.png">`,
