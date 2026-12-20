@@ -28,27 +28,11 @@ writeFileSync(
   ),
 );
 
-// Opened from the iPhone home screen, the page sits under the status bar (black-translucent), so the
-// app pads by env(safe-area-inset-*) through react-native-safe-area-context. iOS can also report a page
-// height that leaves out the status bar, leaving a blank strip under the tab bar: stretch it to the screen.
-const fullScreenFix = `<script>
-(function () {
-  var standalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
-  if (!standalone) return;
-  var fit = function () {
-    var portrait = window.innerHeight >= window.innerWidth;
-    var full = portrait ? Math.max(screen.height, screen.width) : Math.min(screen.height, screen.width);
-    document.documentElement.style.setProperty('--app-height', Math.max(window.innerHeight, full) + 'px');
-  };
-  fit();
-  window.addEventListener('resize', fit);
-  window.addEventListener('orientationchange', function () { setTimeout(fit, 300); });
-})();
-</script>`;
-
+// Opened from the iPhone home screen, the page fills the whole screen under the status bar
+// (black-translucent), and the app pads by env(safe-area-inset-*) through react-native-safe-area-context.
+// The page is exactly the screen's height (100%), so the tab bar sits above the home bar.
 const head = [
-  `<style>html, body, #root { height: var(--app-height, 100%) !important; } body { background-color: #F7F5F2; } @media (prefers-color-scheme: dark) { body { background-color: #111214; } }</style>`,
-  fullScreenFix,
+  `<style>html, body, #root { height: 100%; } body { background-color: #F7F5F2; } @media (prefers-color-scheme: dark) { body { background-color: #111214; } }</style>`,
   `<link rel="manifest" href="${b}/manifest.webmanifest">`,
   `<link rel="apple-touch-icon" href="${b}/apple-touch-icon.png">`,
   `<meta name="apple-mobile-web-app-capable" content="yes">`,
