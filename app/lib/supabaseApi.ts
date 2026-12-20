@@ -33,6 +33,13 @@ function txn(r: Record<string, unknown>): Txn {
   };
 }
 
+// The budget plan tables come from a separate migration; until it is applied, treat them as empty
+// instead of failing the whole app.
+function optional<T>(res: { data: T[] | null; error: { message: string } | null }): T[] {
+  if (res.error && /schema cache|does not exist/i.test(res.error.message)) return [];
+  return check(res);
+}
+
 const TXN_COLS =
   'id,account_id,company,account_label,account_last4,txn_date,processed_date,effective_date,description,memo,charged_amount,original_amount,original_currency,installment_no,installment_total,status,txn_type,category_id,category_source,verified,note';
 
@@ -49,9 +56,9 @@ export const supabaseApi: Api = {
     return {
       categories: check(categories),
       accounts: check(accounts).map((a: any) => ({ ...a, balance: num(a.balance) })),
-      budgetMonths: check(budgetMonths).map((m: any) => ({ ...m, net_income: Number(m.net_income), savings: num(m.savings) })),
+      budgetMonths: optional<any>(budgetMonths).map((m: any) => ({ ...m, net_income: Number(m.net_income), savings: num(m.savings) })),
       budgets: check(budgets).map((b: any) => ({ ...b, amount: Number(b.amount) })),
-      fixedCosts: check(fixedCosts).map((f: any) => ({ ...f, amount: Number(f.amount) })),
+      fixedCosts: optional<any>(fixedCosts).map((f: any) => ({ ...f, amount: Number(f.amount) })),
       scrapeRuns: check(scrapeRuns),
     };
   },
