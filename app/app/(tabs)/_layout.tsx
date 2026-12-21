@@ -1,5 +1,4 @@
 import { Tabs } from 'expo-router';
-import { useEffect, useState } from 'react';
 import { Platform, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -12,38 +11,11 @@ const icon = (name: IconName) =>
     return <Icon name={name} color={String(color)} />;
   };
 
-// On the iPhone home screen, iOS can lay the page out shorter than the screen and cover the rest
-// with a strip that holds the home bar. When the app's own box is shorter than the screen, the tab
-// bar needs no home bar spacing. Measured from the app's box, since window.innerHeight can still
-// report the full screen there.
-function useShortWindow() {
-  const read = () => {
-    if (Platform.OS !== 'web' || typeof document === 'undefined') return false;
-    if (!document.documentElement.classList.contains('standalone')) return false;
-    const root = document.getElementById('root');
-    if (!root) return false;
-    const portrait = window.innerHeight >= window.innerWidth;
-    const full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
-    return full - root.getBoundingClientRect().height > 20;
-  };
-  const [short, setShort] = useState(read);
-  useEffect(() => {
-    if (Platform.OS !== 'web') return;
-    const update = () => setTimeout(() => setShort(read()), 50);
-    update();
-    window.addEventListener('resize', update);
-    return () => window.removeEventListener('resize', update);
-  }, []);
-  return short;
-}
-
 export default function TabLayout() {
   const C = useC();
   const insets = useSafeAreaInsets();
-  const short = useShortWindow();
-  const bottom = short ? 0 : insets.bottom;
   const { reviewCount } = useStore();
-  const webBar = Platform.OS === 'web' ? { height: 62 + bottom, paddingTop: 4, paddingBottom: bottom + 4 } : null;
+  const webBar = Platform.OS === 'web' ? { height: 64 + insets.bottom, paddingTop: 4, paddingBottom: insets.bottom + 4 } : null;
   return (
     <Tabs
       screenOptions={{

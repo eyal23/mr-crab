@@ -28,10 +28,6 @@ writeFileSync(
   ),
 );
 
-// Opened from the iPhone home screen, the page fills the whole screen under the status bar
-// (black-translucent), and the app pads by env(safe-area-inset-*) through react-native-safe-area-context.
-// iOS can report a page height taller than the visible screen there, which pushed the tab bar below the
-// bottom edge. Pinning the app to the screen's four edges lets the browser size it to what's visible.
 // If a cached page points at a bundle that a newer deploy replaced, its script fails to load: reload
 // once from the server instead of showing a broken app.
 const staleGuard = `<script>
@@ -47,37 +43,40 @@ const staleGuard = `<script>
 })();
 </script>`;
 
-// On the iPhone home screen, iOS can give the page a window that stops about a status bar's height
-// above the bottom edge, with an opaque strip below it. Content placed there is hidden, so the app
-// keeps to the window, and the tab bar skips the home bar spacing (the strip already holds the home
-// bar). The class short-window marks it (measured from the app's box, since window.innerHeight can
-// still report the full screen); the page behind takes the tab bar colour.
-const fullScreen = `<script>
+// Copied from Gym Pal, which lays out correctly as a home-screen app on his iPhone.
+// The page behind the app takes the app's background, or iOS shows strips under the status bar
+// and the home bar. Opened from the iPhone home screen, iOS can report a page height that leaves
+// out the status bar, so the app ends short of the bottom edge and a blank strip shows under the
+// tab bar. When the page is shorter than the screen, stretch it to the full screen height.
+// iOS only: on Android the screen height also counts the status and navigation bars.
+const pageStyle = `<style>
+      html, body { background-color: #F7F5F2; }
+      @media (prefers-color-scheme: dark) { html, body { background-color: #111214; } }
+      html, body, #root { height: var(--app-height, 100%) !important; }
+    </style>`;
+
+const fullScreenFix = `<script>
 (function () {
   var ua = window.navigator.userAgent;
   var ios = /iPhone|iPad|iPod/.test(ua) || (window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1);
+  if (!ios || /Android/.test(ua)) return;
   var standalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
-  if (!ios || !standalone) return;
-  var d = document.documentElement;
-  d.classList.add('standalone');
-  function fit() {
+  if (!standalone) return;
+  var fit = function () {
     var portrait = window.innerHeight >= window.innerWidth;
-    var full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
-    var root = document.getElementById('root');
-    var h = root ? root.getBoundingClientRect().height : window.innerHeight;
-    d.classList.toggle('short-window', full - h > 20);
-  }
-  document.addEventListener('DOMContentLoaded', fit);
-  window.addEventListener('load', fit);
+    var full = portrait ? Math.max(screen.height, screen.width) : Math.min(screen.height, screen.width);
+    document.documentElement.style.setProperty('--app-height', Math.max(window.innerHeight, full) + 'px');
+  };
+  fit();
   window.addEventListener('resize', fit);
   window.addEventListener('orientationchange', function () { setTimeout(fit, 300); });
 })();
 </script>`;
 
 const head = [
+  pageStyle,
+  fullScreenFix,
   staleGuard,
-  fullScreen,
-  `<style>html, body { height: 100%; margin: 0; overflow: hidden; } #root { position: fixed; top: 0; right: 0; bottom: 0; left: 0; height: auto !important; } body { background-color: #F7F5F2; } @media (prefers-color-scheme: dark) { body { background-color: #111214; } } html.standalone, html.standalone body { background-color: #FFFFFF; } @media (prefers-color-scheme: dark) { html.standalone, html.standalone body { background-color: #1B1C1F; } }</style>`,
   `<link rel="manifest" href="${b}/manifest.webmanifest">`,
   `<link rel="apple-touch-icon" href="${b}/apple-touch-icon.png">`,
   `<meta name="apple-mobile-web-app-capable" content="yes">`,
