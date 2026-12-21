@@ -12,14 +12,25 @@ const icon = (name: IconName) =>
     return <Icon name={name} color={String(color)} />;
   };
 
-// On the iPhone home screen the window can stop short of the bottom edge, with the home bar in the
-// strip below it (see scripts/web-postbuild.mjs). Then the tab bar needs no home bar spacing.
+// On the iPhone home screen, iOS can lay the page out shorter than the screen and cover the rest
+// with a strip that holds the home bar. When the app's own box is shorter than the screen, the tab
+// bar needs no home bar spacing. Measured from the app's box, since window.innerHeight can still
+// report the full screen there.
 function useShortWindow() {
-  const read = () => Platform.OS === 'web' && typeof document !== 'undefined' && document.documentElement.classList.contains('short-window');
+  const read = () => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return false;
+    if (!document.documentElement.classList.contains('standalone')) return false;
+    const root = document.getElementById('root');
+    if (!root) return false;
+    const portrait = window.innerHeight >= window.innerWidth;
+    const full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+    return full - root.getBoundingClientRect().height > 20;
+  };
   const [short, setShort] = useState(read);
   useEffect(() => {
     if (Platform.OS !== 'web') return;
     const update = () => setTimeout(() => setShort(read()), 50);
+    update();
     window.addEventListener('resize', update);
     return () => window.removeEventListener('resize', update);
   }, []);
