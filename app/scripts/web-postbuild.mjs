@@ -47,9 +47,29 @@ const staleGuard = `<script>
 })();
 </script>`;
 
+// On the iPhone home screen with a see-through status bar, iOS sizes the page to the
+// screen minus the status bar, leaving an empty band at the bottom. The app fills the whole
+// screen there, so size it to the screen itself.
+const fullScreen = `<script>
+(function () {
+  if (!window.navigator.standalone) return;
+  var d = document.documentElement;
+  d.classList.add('standalone');
+  function fit() {
+    var landscape = window.innerWidth > window.innerHeight;
+    var h = landscape ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height);
+    d.style.setProperty('--app-h', h + 'px');
+  }
+  fit();
+  window.addEventListener('resize', fit);
+  window.addEventListener('orientationchange', function () { setTimeout(fit, 300); });
+})();
+</script>`;
+
 const head = [
   staleGuard,
-  `<style>html, body { height: 100%; margin: 0; overflow: hidden; } #root { position: fixed; top: 0; right: 0; bottom: 0; left: 0; height: auto !important; } body { background-color: #F7F5F2; } @media (prefers-color-scheme: dark) { body { background-color: #111214; } }</style>`,
+  fullScreen,
+  `<style>html, body { height: 100%; margin: 0; overflow: hidden; } #root { position: fixed; top: 0; right: 0; bottom: 0; left: 0; height: auto !important; } html.standalone #root { bottom: auto; height: var(--app-h) !important; } body { background-color: #F7F5F2; } @media (prefers-color-scheme: dark) { body { background-color: #111214; } }</style>`,
   `<link rel="manifest" href="${b}/manifest.webmanifest">`,
   `<link rel="apple-touch-icon" href="${b}/apple-touch-icon.png">`,
   `<meta name="apple-mobile-web-app-capable" content="yes">`,
