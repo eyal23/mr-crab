@@ -1,4 +1,5 @@
 import { Tabs } from 'expo-router';
+import { useEffect, useState } from 'react';
 import { Platform, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -11,11 +12,27 @@ const icon = (name: IconName) =>
     return <Icon name={name} color={String(color)} />;
   };
 
+// On the iPhone home screen the window can stop short of the bottom edge, with the home bar in the
+// strip below it (see scripts/web-postbuild.mjs). Then the tab bar needs no home bar spacing.
+function useShortWindow() {
+  const read = () => Platform.OS === 'web' && typeof document !== 'undefined' && document.documentElement.classList.contains('short-window');
+  const [short, setShort] = useState(read);
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const update = () => setTimeout(() => setShort(read()), 50);
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
+  return short;
+}
+
 export default function TabLayout() {
   const C = useC();
   const insets = useSafeAreaInsets();
+  const short = useShortWindow();
+  const bottom = short ? 0 : insets.bottom;
   const { reviewCount } = useStore();
-  const webBar = Platform.OS === 'web' ? { height: 62 + insets.bottom, paddingTop: 4, paddingBottom: insets.bottom + 4 } : null;
+  const webBar = Platform.OS === 'web' ? { height: 62 + bottom, paddingTop: 4, paddingBottom: bottom + 4 } : null;
   return (
     <Tabs
       screenOptions={{

@@ -47,18 +47,23 @@ const staleGuard = `<script>
 })();
 </script>`;
 
-// On the iPhone home screen with a see-through status bar, iOS sizes the page to the
-// screen minus the status bar, leaving an empty band at the bottom. The app fills the whole
-// screen there, so size it to the screen itself.
+// On the iPhone home screen, iOS can give the page a window that stops about a status bar's height
+// above the bottom edge, with an opaque strip below it. Content placed there is hidden, so the app
+// keeps to the window, and the tab bar skips the home bar spacing (the strip already holds the home
+// bar). The class short-window tells the app this happened; the page behind takes the tab bar colour
+// so the strip reads as part of the bar.
 const fullScreen = `<script>
 (function () {
-  if (!window.navigator.standalone) return;
+  var ua = window.navigator.userAgent;
+  var ios = /iPhone|iPad|iPod/.test(ua) || (window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1);
+  var standalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+  if (!ios || !standalone) return;
   var d = document.documentElement;
   d.classList.add('standalone');
   function fit() {
-    var landscape = window.innerWidth > window.innerHeight;
-    var h = landscape ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height);
-    d.style.setProperty('--app-h', h + 'px');
+    var portrait = window.innerHeight >= window.innerWidth;
+    var full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+    d.classList.toggle('short-window', full - window.innerHeight > 20);
   }
   fit();
   window.addEventListener('resize', fit);
@@ -69,7 +74,7 @@ const fullScreen = `<script>
 const head = [
   staleGuard,
   fullScreen,
-  `<style>html, body { height: 100%; margin: 0; overflow: hidden; } #root { position: fixed; top: 0; right: 0; bottom: 0; left: 0; height: auto !important; } html.standalone #root { bottom: auto; height: var(--app-h) !important; } body { background-color: #F7F5F2; } @media (prefers-color-scheme: dark) { body { background-color: #111214; } }</style>`,
+  `<style>html, body { height: 100%; margin: 0; overflow: hidden; } #root { position: fixed; top: 0; right: 0; bottom: 0; left: 0; height: auto !important; } html.short-window, html.short-window body { background-color: #FFFFFF; } @media (prefers-color-scheme: dark) { html.short-window, html.short-window body { background-color: #1B1C1F; } } body { background-color: #F7F5F2; } @media (prefers-color-scheme: dark) { body { background-color: #111214; } }</style>`,
   `<link rel="manifest" href="${b}/manifest.webmanifest">`,
   `<link rel="apple-touch-icon" href="${b}/apple-touch-icon.png">`,
   `<meta name="apple-mobile-web-app-capable" content="yes">`,

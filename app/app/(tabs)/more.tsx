@@ -21,7 +21,7 @@ export default function More() {
   // Screen measurements, to compare with the iPhone's real size when the layout looks off.
   const screenInfo =
     Platform.OS === 'web' && typeof window !== 'undefined'
-      ? `Screen ${window.screen.width}×${window.screen.height} · window ${window.innerWidth}×${window.innerHeight} · app ${document.getElementById('root')?.clientHeight ?? '?'} · insets ${Math.round(insets.top)}/${Math.round(insets.bottom)}`
+      ? `Screen ${window.screen.width}×${window.screen.height} · window ${window.innerWidth}×${window.innerHeight} · app ${document.getElementById('root')?.clientHeight ?? '?'} · insets ${Math.round(insets.top)}/${Math.round(insets.bottom)}${document.documentElement.classList.contains('short-window') ? ' · short' : ''}`
       : null;
   const lastRun = new Map<string, { at: string; ok: boolean; error: string | null }>();
   for (const r of basics?.scrapeRuns ?? []) if (!lastRun.has(r.company)) lastRun.set(r.company, { at: r.started_at, ok: r.ok, error: r.error_type });
