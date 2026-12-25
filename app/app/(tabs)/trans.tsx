@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
-import { TxnSearch } from '@/components/TxnSearch';
+import { SearchBar, SearchResults, useTxnSearch } from '@/components/TxnSearch';
 import { Empty, ErrorText, Icon, MonthHeader, Screen, Segmented, Summary, TxnRow } from '@/components/ui';
 import { byDay, countsAs, totals } from '@/lib/calc';
 import { addMonths, dayStr, daysIn, monthEnd, monthOf, shortMonth, todayStr, weekday, WEEKDAYS } from '@/lib/dates';
@@ -10,7 +10,7 @@ import { useMonth, useStore, useTxns } from '@/lib/store';
 import { useC } from '@/lib/theme';
 import type { Category, Txn } from '@/lib/types';
 
-type View_ = 'daily' | 'calendar' | 'monthly' | 'search';
+type View_ = 'daily' | 'calendar' | 'monthly';
 
 export default function Trans() {
   const { month } = useMonth();
@@ -18,19 +18,21 @@ export default function Trans() {
   const [view, setView] = useState<View_>('daily');
   const { txns, counted, error } = useTxns(month, monthEnd(month));
   const t = useMemo(() => totals(counted ?? [], cats), [counted, cats]);
+  const search = useTxnSearch();
   return (
     <Screen
       scroll={false}
       header={
         <>
-          {view !== 'search' ? <MonthHeader /> : null}
-          <Segmented<View_> value={view} onChange={setView} options={[['daily', 'Daily'], ['calendar', 'Calendar'], ['monthly', 'Monthly'], ['search', 'Search']]} />
-          {view === 'daily' || view === 'calendar' ? <Summary {...t} /> : null}
+          <MonthHeader />
+          <Segmented<View_> value={view} onChange={setView} options={[['daily', 'Daily'], ['calendar', 'Calendar'], ['monthly', 'Monthly']]} />
+          {search.active ? <Summary {...search.sum} /> : view !== 'monthly' ? <Summary {...t} /> : null}
+          <SearchBar s={search} />
         </>
       }>
       <ErrorText text={error} />
-      {view === 'search' ? (
-        <TxnSearch />
+      {search.active ? (
+        <SearchResults s={search} />
       ) : view === 'monthly' ? (
         <Monthly onPick={() => setView('daily')} />
       ) : txns === null ? null : view === 'daily' ? (

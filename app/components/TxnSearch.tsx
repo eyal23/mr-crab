@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
-import { Dot, Empty, ErrorText, Summary, TxnRow } from '@/components/ui';
+import { Dot, Empty, ErrorText, TxnRow } from '@/components/ui';
 import { byDay, countsAs, totals } from '@/lib/calc';
 import { addMonths, dateLabel, thisMonth, todayStr } from '@/lib/dates';
 import { accountName } from '@/lib/format';
@@ -13,11 +13,12 @@ type Side = 'all' | 'expense' | 'income';
 type Period = 'all' | '3m' | '12m' | 'year';
 const PAGE = 150;
 
+export type Search = ReturnType<typeof useTxnSearch>;
+
 // Search and filter every transaction, across all history: text, money in or out, period,
-// categories and accounts. Shows real payments; ignored ones are kept and marked.
-export function TxnSearch() {
-  const C = useC();
-  const { basics, cats, version } = useStore();
+// categories and accounts. Active once there is text or a filter; history is read only then.
+export function useTxnSearch() {
+  const { cats, version } = useStore();
   const [all, setAll] = useState<Txn[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState('');
@@ -25,10 +26,12 @@ export function TxnSearch() {
   const [period, setPeriod] = useState<Period>('all');
   const [catIds, setCatIds] = useState<Set<number | 'none'>>(new Set());
   const [accIds, setAccIds] = useState<Set<number>>(new Set());
-  const [showFilters, setShowFilters] = useState(false);
   const [limit, setLimit] = useState(PAGE);
+  const nFilters = (side !== 'all' ? 1 : 0) + (period !== 'all' ? 1 : 0) + catIds.size + accIds.size;
+  const active = q.trim().length > 0 || nFilters > 0;
 
   useEffect(() => {
+    if (!active) return;
     let live = true;
     api
       .transactions('2000-01-01', todayStr())
@@ -37,11 +40,11 @@ export function TxnSearch() {
     return () => {
       live = false;
     };
-  }, [version]);
+  }, [active, version]);
   useEffect(() => setLimit(PAGE), [q, side, period, catIds, accIds]);
 
   const results = useMemo(() => {
-    if (!all) return null;
+    if (!all || !active) return null;
     const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const from = period === '3m' ? addMonths(thisMonth(), -2) : period === '12m' ? addMonths(thisMonth(), -11) : period === 'year' ? `${todayStr().slice(0, 4)}-01-01` : null;
     return all
@@ -60,13 +63,18 @@ export function TxnSearch() {
         return words.every((w) => hay.includes(w));
       })
       .sort((a, b) => (a.effective_date < b.effective_date ? 1 : a.effective_date > b.effective_date ? -1 : b.id - a.id));
-  }, [all, q, side, period, catIds, accIds, cats]);
-
+  }, [all, active, q, side, period, catIds, accIds, cats]);
   const sum = useMemo(() => totals(results ?? [], cats), [results, cats]);
-  const days = useMemo(() => [...byDay((results ?? []).slice(0, limit)).entries()], [results, limit]);
-  const counting = (results ?? []).filter((t) => countsAs(t, cats) !== 'excluded').length;
+  const clear = () => (setQ(''), setSide('all'), setPeriod('all'), setCatIds(new Set()), setAccIds(new Set()));
+  return { q, setQ, side, setSide, period, setPeriod, catIds, setCatIds, accIds, setAccIds, limit, setLimit, nFilters, active, results, sum, error, clear };
+}
 
-  const toggle = <T,>(set: Set<T>, v: T, put: (s: Set<T>) => void) => {
+// The search box and the Filters button, with the filter choices under them when open.
+export function SearchBar({ s }: { s: Search }) {
+  const C = useC();
+  const { basics } = useStore();
+  const [open, setOpen] = useState(false);
+  const toggle = <T,>(set: Set<T>, v: T, put: (x: Set<T>) => void) => {
     const n = new Set(set);
     if (n.has(v)) n.delete(v);
     else n.add(v);
@@ -84,86 +92,90 @@ export function TxnSearch() {
       <Text style={{ color: on ? C.text : C.textDim, fontSize: 13, fontWeight: on ? '700' : '500' }}>{label}</Text>
     </Pressable>
   );
-  const nFilters = (side !== 'all' ? 1 : 0) + (period !== 'all' ? 1 : 0) + catIds.size + accIds.size;
-  const expenseCats = (basics?.categories ?? []) as Category[];
+  return (
+    <View style={{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: 4, backgroundColor: C.bg }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <TextInput
+          value={s.q}
+          onChangeText={s.setQ}
+          placeholder="Search all transactions"
+          placeholderTextColor={C.textFaint}
+          autoCorrect={false}
+          style={{ flex: 1, backgroundColor: C.card, color: C.text, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9, fontSize: 15, borderWidth: 0.5, borderColor: C.border }}
+        />
+        <Pressable
+          onPress={() => setOpen((v) => !v)}
+          style={{ marginLeft: 8, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 10, backgroundColor: s.nFilters || open ? C.accentSoft : C.card, borderWidth: 0.5, borderColor: s.nFilters ? C.accent : C.border }}>
+          <Text style={{ color: s.nFilters ? C.accent : C.text, fontWeight: '700' }}>{s.nFilters ? `Filters (${s.nFilters})` : 'Filters'}</Text>
+        </Pressable>
+      </View>
+      {open ? (
+        <ScrollView style={{ maxHeight: 300 }} contentContainerStyle={{ paddingVertical: 6 }} keyboardShouldPersistTaps="handled">
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+            {chip('s-all', 'All', s.side === 'all', () => s.setSide('all'))}
+            {chip('s-exp', 'Expenses', s.side === 'expense', () => s.setSide('expense'))}
+            {chip('s-inc', 'Income', s.side === 'income', () => s.setSide('income'))}
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 4 }}>
+            {chip('p-all', 'Any time', s.period === 'all', () => s.setPeriod('all'))}
+            {chip('p-3m', 'Last 3 months', s.period === '3m', () => s.setPeriod('3m'))}
+            {chip('p-12m', 'Last 12 months', s.period === '12m', () => s.setPeriod('12m'))}
+            {chip('p-year', 'This year', s.period === 'year', () => s.setPeriod('year'))}
+          </View>
+          <Text style={{ color: C.textDim, fontSize: 12, fontWeight: '600', marginTop: 8, marginLeft: 3 }}>CATEGORIES</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+            {((basics?.categories ?? []) as Category[]).map((c) => chip(`c${c.id}`, c.name, s.catIds.has(c.id), () => toggle(s.catIds, c.id as number | 'none', s.setCatIds), c.color))}
+            {chip('c-none', 'No category', s.catIds.has('none'), () => toggle(s.catIds, 'none' as number | 'none', s.setCatIds))}
+          </View>
+          <Text style={{ color: C.textDim, fontSize: 12, fontWeight: '600', marginTop: 8, marginLeft: 3 }}>ACCOUNTS</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+            {(basics?.accounts ?? []).map((a) => chip(`a${a.id}`, accountName(a), s.accIds.has(a.id), () => toggle(s.accIds, a.id, s.setAccIds)))}
+          </View>
+          {s.active ? (
+            <Pressable onPress={s.clear} style={{ marginTop: 8, marginLeft: 3 }}>
+              <Text style={{ color: C.accent, fontWeight: '700' }}>Clear search and filters</Text>
+            </Pressable>
+          ) : null}
+        </ScrollView>
+      ) : null}
+    </View>
+  );
+}
 
+// What matches, across all history, grouped by day.
+export function SearchResults({ s }: { s: Search }) {
+  const C = useC();
+  const { cats } = useStore();
+  const days = useMemo(() => [...byDay((s.results ?? []).slice(0, s.limit)).entries()], [s.results, s.limit]);
+  const results = s.results;
+  if (s.error) return <ErrorText text={s.error} />;
+  if (results === null) return null;
+  const counting = results.filter((t) => countsAs(t, cats) !== 'excluded').length;
   return (
     <View style={{ flex: 1 }}>
-      <View style={{ paddingHorizontal: 12, paddingTop: 10, backgroundColor: C.bg }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-          <TextInput
-            value={q}
-            onChangeText={setQ}
-            placeholder="Search all transactions"
-            placeholderTextColor={C.textFaint}
-            autoCorrect={false}
-            style={{ flex: 1, backgroundColor: C.card, color: C.text, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, borderWidth: 0.5, borderColor: C.border }}
-          />
-          <Pressable onPress={() => setShowFilters((v) => !v)} hitSlop={8} style={{ marginLeft: 10 }}>
-            <Text style={{ color: C.accent, fontWeight: '700' }}>{showFilters ? 'Hide filters' : nFilters ? `Filters (${nFilters})` : 'Filters'}</Text>
-          </Pressable>
-        </View>
-        {showFilters ? (
-          <ScrollView style={{ maxHeight: 300 }} contentContainerStyle={{ paddingVertical: 6 }}>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-              {chip('s-all', 'All', side === 'all', () => setSide('all'))}
-              {chip('s-exp', 'Expenses', side === 'expense', () => setSide('expense'))}
-              {chip('s-inc', 'Income', side === 'income', () => setSide('income'))}
-            </View>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 4 }}>
-              {chip('p-all', 'Any time', period === 'all', () => setPeriod('all'))}
-              {chip('p-3m', 'Last 3 months', period === '3m', () => setPeriod('3m'))}
-              {chip('p-12m', 'Last 12 months', period === '12m', () => setPeriod('12m'))}
-              {chip('p-year', 'This year', period === 'year', () => setPeriod('year'))}
-            </View>
-            <Text style={{ color: C.textDim, fontSize: 12, fontWeight: '600', marginTop: 8, marginLeft: 3 }}>CATEGORIES</Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-              {expenseCats.map((c) => chip(`c${c.id}`, c.name, catIds.has(c.id), () => toggle(catIds, c.id as number | 'none', setCatIds), c.color))}
-              {chip('c-none', 'No category', catIds.has('none'), () => toggle(catIds, 'none' as number | 'none', setCatIds))}
-            </View>
-            <Text style={{ color: C.textDim, fontSize: 12, fontWeight: '600', marginTop: 8, marginLeft: 3 }}>ACCOUNTS</Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-              {(basics?.accounts ?? []).map((a) => chip(`a${a.id}`, accountName(a), accIds.has(a.id), () => toggle(accIds, a.id, setAccIds)))}
-            </View>
-            {nFilters ? (
-              <Pressable
-                onPress={() => (setSide('all'), setPeriod('all'), setCatIds(new Set()), setAccIds(new Set()))}
-                style={{ marginTop: 8, marginLeft: 3 }}>
-                <Text style={{ color: C.accent, fontWeight: '700' }}>Clear filters</Text>
-              </Pressable>
-            ) : null}
-          </ScrollView>
-        ) : null}
-      </View>
-      <ErrorText text={error} />
-      {results === null ? null : (
-        <>
-          <Summary {...sum} />
-          <Text style={{ color: C.textFaint, fontSize: 12, textAlign: 'center', marginTop: 6 }}>
-            {results.length} transactions{results.length !== counting ? ` · ${results.length - counting} not counted (ignored, paybacks, transfers)` : ''}
-          </Text>
-          {results.length === 0 ? (
-            <Empty text="Nothing matches. Try other words or fewer filters." />
-          ) : (
-            <ScrollView contentContainerStyle={{ paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
-              {days.map(([d, list]) => (
-                <View key={d} style={{ backgroundColor: C.card, marginTop: 10 }}>
-                  <Text style={{ color: C.textDim, fontSize: 13, fontWeight: '600', paddingHorizontal: 14, paddingTop: 8 }}>
-                    {dateLabel(d)} {d.slice(0, 4)}
-                  </Text>
-                  {list.map((x) => (
-                    <TxnRow key={x.id} t={x} cats={cats} />
-                  ))}
-                </View>
+      <Text style={{ color: C.textFaint, fontSize: 12, textAlign: 'center', marginTop: 4 }}>
+        {results.length} transactions across all history{results.length !== counting ? ` · ${results.length - counting} not counted (ignored, paybacks, transfers)` : ''}
+      </Text>
+      {results.length === 0 ? (
+        <Empty text="Nothing matches. Try other words or fewer filters." />
+      ) : (
+        <ScrollView contentContainerStyle={{ paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+          {days.map(([d, list]) => (
+            <View key={d} style={{ backgroundColor: C.card, marginTop: 10 }}>
+              <Text style={{ color: C.textDim, fontSize: 13, fontWeight: '600', paddingHorizontal: 14, paddingTop: 8 }}>
+                {dateLabel(d)} {d.slice(0, 4)}
+              </Text>
+              {list.map((x) => (
+                <TxnRow key={x.id} t={x} cats={cats} />
               ))}
-              {results.length > limit ? (
-                <Pressable onPress={() => setLimit((n) => n + PAGE)} style={{ padding: 16, alignItems: 'center' }}>
-                  <Text style={{ color: C.accent, fontWeight: '700' }}>Show more ({results.length - limit} left)</Text>
-                </Pressable>
-              ) : null}
-            </ScrollView>
-          )}
-        </>
+            </View>
+          ))}
+          {results.length > s.limit ? (
+            <Pressable onPress={() => s.setLimit((n) => n + PAGE)} style={{ padding: 16, alignItems: 'center' }}>
+              <Text style={{ color: C.accent, fontWeight: '700' }}>Show more ({results.length - s.limit} left)</Text>
+            </Pressable>
+          ) : null}
+        </ScrollView>
       )}
     </View>
   );
