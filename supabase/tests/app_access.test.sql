@@ -259,5 +259,30 @@ exception when insufficient_privilege then null;
 end $$;
 reset role;
 select set_config('request.jwt.claims', '', true);
+-- Claude suggests a spread; the owner confirms it
+select set_config('request.jwt.claims', '', true);
+insert into finance.transactions (account_id, source_key, txn_date, description, charged_amount, status)
+select id, 'sp2', date '2026-12-06', 'SAMPLE water two months', -80.00, 'completed' from finance.accounts limit 1;
+select finance.propose_marks(jsonb_build_array(
+  jsonb_build_object('kind', 'spread', 'transaction_id', (select id from finance.transactions where source_key = 'sp2'),
+                     'months', 2, 'start_month', '2026-11-01', 'reason', 'two months of water'),
+  jsonb_build_object('kind', 'spread', 'transaction_id', (select id from finance.transactions where source_key = 'sp1'),
+                     'months', 2, 'reason', 'already spread, skipped'),
+  jsonb_build_object('kind', 'spread', 'transaction_id', (select id from finance.transactions where source_key = 'sp2'),
+                     'months', 1, 'reason', 'bad months, skipped'))) as sp \gset
+select 1 / (:sp = 1)::int as one_spread_suggestion;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000a"}', true);
+do $$
+declare w bigint := (select id from public.fin_transactions where description like '%water two months');
+begin
+  assert (select spread_months from public.fin_mark_suggestions where transaction_id = w) = 2, 'suggestion shows months';
+  assert (select spread_months from public.fin_transactions where id = w) is null, 'not applied before confirm';
+  perform public.fin_accept_suggestion((select id from public.fin_mark_suggestions where transaction_id = w));
+  assert (select spread_months from public.fin_transactions where id = w) = 2, 'applied on confirm';
+  assert (select spread_start from public.fin_transactions where id = w) = date '2026-11-01', 'start from suggestion';
+end $$;
+reset role;
+select set_config('request.jwt.claims', '', true);
 select 'ALL TESTS PASSED';
 rollback;

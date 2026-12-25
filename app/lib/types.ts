@@ -74,12 +74,14 @@ export type Basics = {
 // Claude's suggestion to ignore a transaction, mark an expense shared, or link a payback to one.
 export type MarkSuggestion = {
   id: number;
-  kind: 'ignore' | 'shared' | 'payback';
+  kind: 'ignore' | 'shared' | 'payback' | 'spread';
   transaction_id: number;
   expense_id: number | null;
   expense_ids: number[] | null;
   amounts: (number | null)[] | null;
   my_share: number | null;
+  spread_months?: number | null; // spread: how many months
+  spread_start?: string | null; // spread: first month, YYYY-MM-01
   reason: string | null;
 };
 

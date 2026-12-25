@@ -134,6 +134,8 @@ export const supabaseApi: Api = {
         expense_id: num(r.expense_id),
         expense_ids: Array.isArray(r.expense_ids) ? r.expense_ids.map(Number) : r.expense_id != null ? [Number(r.expense_id)] : null,
         amounts: Array.isArray(r.amounts) ? r.amounts.map((a: unknown) => (a === null ? null : Number(a))) : null,
+        spread_months: num(r.spread_months),
+        spread_start: r.spread_start ?? null,
       }),
     );
   },

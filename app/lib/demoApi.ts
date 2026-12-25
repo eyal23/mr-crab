@@ -115,6 +115,10 @@ function build() {
   if (dinner && friendC)
     suggestions.push({ id: 1, kind: 'payback', transaction_id: friendC.id, expense_id: dinner.id, expense_ids: [dinner.id], amounts: null, my_share: null, reason: 'Bit from a friend the same day as the group dinner' });
   if (dup) suggestions.push({ id: 2, kind: 'ignore', transaction_id: dup.id, expense_id: null, expense_ids: null, amounts: null, my_share: null, reason: 'Same amount and day as the group dinner; looks like a duplicate' });
+  // A suggestion to spread last month's water bill over that month and this one.
+  const water = txns.find((x) => x.description === 'Water (sample)' && monthOf(x.effective_date) === prev);
+  if (water)
+    suggestions.push({ id: 3, kind: 'spread', transaction_id: water.id, expense_id: null, expense_ids: null, amounts: null, my_share: null, spread_months: 2, spread_start: prev, reason: 'Sample: a bill that covers two months' });
   txns.sort((a, b) => (a.effective_date < b.effective_date ? 1 : a.effective_date > b.effective_date ? -1 : b.id - a.id));
   return { categories, accounts, budgetMonths: [plan], budgets, fixedCosts, scrapeRuns: [], txns, suggestions, links };
 }
@@ -199,6 +203,7 @@ export const demoApi: Api = {
     const s = db.suggestions.find((x) => x.id === id);
     if (!s) return;
     if (s.kind === 'ignore') await demoApi.setIgnored(s.transaction_id, true);
+    else if (s.kind === 'spread') await demoApi.setSpread(s.transaction_id, s.spread_months ?? null, s.spread_start ?? null);
     else if (s.kind === 'shared') {
       await demoApi.setShared(s.transaction_id, true);
       if (s.my_share !== null) await demoApi.setMyShare(s.transaction_id, s.my_share);

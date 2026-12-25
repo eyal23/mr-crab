@@ -2,7 +2,8 @@ import { router } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
 
 import { Button, Card, Label } from '@/components/ui';
-import { dateLabel } from '@/lib/dates';
+import { net } from '@/lib/calc';
+import { addMonths, dateLabel, monthLabel } from '@/lib/dates';
 import { accountName, money } from '@/lib/format';
 import { useC } from '@/lib/theme';
 import type { MarkSuggestion, Txn } from '@/lib/types';
@@ -11,6 +12,7 @@ const TITLE: Record<MarkSuggestion['kind'], string> = {
   ignore: 'Claude suggests ignoring this',
   shared: 'Claude suggests this is a shared expense',
   payback: 'Claude suggests this pays back a shared expense',
+  spread: 'Claude suggests spreading this over months',
 };
 
 function TxnLine({ t, big }: { t: Txn; big?: boolean }) {
@@ -60,6 +62,16 @@ export function SuggestionCard({ s, txns, onConfirm, onDismiss }: {
               {amount !== null ? <Text style={{ color: C.textDim, fontSize: 12 }}>{money(amount)} of this payment</Text> : null}
             </View>
           ))}
+        </View>
+      ) : null}
+      {s.kind === 'spread' && s.spread_months && s.spread_start ? (
+        <View style={{ marginTop: 10, padding: 10, borderRadius: 10, backgroundColor: C.chip }}>
+          <Text style={{ color: C.text, fontSize: 15, fontWeight: '600' }}>
+            {money(Math.abs(net(t)) / s.spread_months)} a month for {s.spread_months} months
+          </Text>
+          <Text style={{ color: C.textDim, fontSize: 13, marginTop: 2 }}>
+            {monthLabel(s.spread_start)} to {monthLabel(addMonths(s.spread_start, s.spread_months - 1))}
+          </Text>
         </View>
       ) : null}
       {s.kind === 'shared' && s.my_share !== null ? (
