@@ -73,15 +73,27 @@ export const supabaseApi: Api = {
     };
   },
   async transactions(from, to) {
+    // Supabase returns at most 1000 rows per request, so read long ranges page by page.
+    const page = async () => {
+      const out: any[] = [];
+      for (let start = 0; start < 20000; start += 1000) {
+        const rows = check(
+          await supabase
+            .from('fin_transactions')
+            .select(TXN_COLS)
+            .gte('effective_date', from)
+            .lte('effective_date', to)
+            .order('effective_date', { ascending: false })
+            .order('id', { ascending: false })
+            .range(start, start + 999),
+        ) as any[];
+        out.push(...rows);
+        if (rows.length < 1000) break;
+      }
+      return { data: out, error: null };
+    };
     const [inRange, spread] = await Promise.all([
-      supabase
-        .from('fin_transactions')
-        .select(TXN_COLS)
-        .gte('effective_date', from)
-        .lte('effective_date', to)
-        .order('effective_date', { ascending: false })
-        .order('id', { ascending: false })
-        .limit(5000),
+      page(),
       // Spread transactions paid outside the range that still count in it.
       supabase.from('fin_transactions').select(TXN_COLS).not('spread_months', 'is', null).lte('spread_start', to).gte('spread_end', monthOf(from)).limit(1000),
     ]);
