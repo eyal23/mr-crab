@@ -1,3 +1,4 @@
+import { monthOf } from './dates';
 import { createClient } from '@supabase/supabase-js';
 import { Platform } from 'react-native';
 
@@ -36,6 +37,9 @@ function txn(r: Record<string, unknown>): Txn {
     shared: Boolean(r.shared),
     payback_for: num(r.payback_for),
     payback_expense_ids: Array.isArray(r.payback_expense_ids) ? (r.payback_expense_ids as unknown[]).map(Number) : null,
+    spread_months: num(r.spread_months),
+    spread_start: (r.spread_start as string | null) ?? null,
+    spread_end: (r.spread_end as string | null) ?? null,
   };
 }
 
@@ -47,7 +51,7 @@ function optional<T>(res: { data: T[] | null; error: { message: string } | null 
 }
 
 const TXN_COLS =
-  'id,account_id,company,account_label,account_last4,txn_date,processed_date,effective_date,description,memo,charged_amount,original_amount,original_currency,installment_no,installment_total,status,txn_type,category_id,category_source,verified,note,ignored,shared,payback_for,paid_back,my_share,payback_expense_ids';
+  'id,account_id,company,account_label,account_last4,txn_date,processed_date,effective_date,description,memo,charged_amount,original_amount,original_currency,installment_no,installment_total,status,txn_type,category_id,category_source,verified,note,ignored,shared,payback_for,paid_back,my_share,payback_expense_ids,spread_months,spread_start,spread_end';
 
 export const supabaseApi: Api = {
   async basics(): Promise<Basics> {
@@ -69,8 +73,8 @@ export const supabaseApi: Api = {
     };
   },
   async transactions(from, to) {
-    const rows = check(
-      await supabase
+    const [inRange, spread] = await Promise.all([
+      supabase
         .from('fin_transactions')
         .select(TXN_COLS)
         .gte('effective_date', from)
@@ -78,8 +82,13 @@ export const supabaseApi: Api = {
         .order('effective_date', { ascending: false })
         .order('id', { ascending: false })
         .limit(5000),
-    );
-    return (rows as any[]).map(txn);
+      // Spread transactions paid outside the range that still count in it.
+      supabase.from('fin_transactions').select(TXN_COLS).not('spread_months', 'is', null).lte('spread_start', to).gte('spread_end', monthOf(from)).limit(1000),
+    ]);
+    const rows = (check(inRange) as any[]).map(txn);
+    const seen = new Set(rows.map((t) => t.id));
+    const extra = (optional<any>(spread as any) as any[]).map(txn).filter((t) => !seen.has(t.id));
+    return [...rows, ...extra];
   },
   async reviewQueue() {
     const rows = check(
@@ -149,6 +158,9 @@ export const supabaseApi: Api = {
   },
   async removePayback(income, expense) {
     check(await supabase.rpc('fin_remove_payback', { p_income: income, p_expense: expense }));
+  },
+  async setSpread(id, months, start = null) {
+    check(await supabase.rpc('fin_set_spread', { p_transaction: id, p_months: months, p_start: start }));
   },
   async saveCategory(c) {
     check(await supabase.rpc('fin_save_category', { p_id: c.id, p_name: c.name, p_parent: null, p_kind: c.kind, p_color: c.color }));

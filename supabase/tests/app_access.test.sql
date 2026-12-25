@@ -230,5 +230,34 @@ do $$ begin
 end $$;
 reset role;
 select set_config('request.jwt.claims', '', true);
+-- Spreading a transaction over several months
+insert into finance.transactions (account_id, source_key, txn_date, description, charged_amount, status)
+select id, 'sp1', date '2026-11-20', 'SAMPLE electricity two months', -490.00, 'completed' from finance.accounts limit 1;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000a"}', true);
+do $$
+declare e bigint := (select id from public.fin_transactions where description like '%electricity two months');
+begin
+  perform public.fin_set_spread(e, 2);
+  assert (select spread_months from public.fin_transactions where id = e) = 2, 'spread 2';
+  assert (select spread_start from public.fin_transactions where id = e) = date '2026-11-01', 'starts in its month';
+  assert (select spread_end from public.fin_transactions where id = e) = date '2026-12-01', 'ends a month later';
+  perform public.fin_set_spread(e, 3, date '2026-10-15');
+  assert (select spread_start from public.fin_transactions where id = e) = date '2026-10-01', 'start snaps to month';
+  assert (select spread_end from public.fin_transactions where id = e) = date '2026-12-01', '3 months';
+  perform public.fin_set_spread(e, null);
+  assert (select spread_months from public.fin_transactions where id = e) is null, 'removed';
+  perform public.fin_set_spread(e, 2);
+end $$;
+reset role;
+-- anon sees no spreads
+set local role anon;
+do $$ begin
+  perform 1 from finance.transaction_spreads;
+  raise exception 'anon read spreads';
+exception when insufficient_privilege then null;
+end $$;
+reset role;
+select set_config('request.jwt.claims', '', true);
 select 'ALL TESTS PASSED';
 rollback;

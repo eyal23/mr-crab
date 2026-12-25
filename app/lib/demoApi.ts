@@ -59,7 +59,7 @@ function build() {
       category_id: proposed ? cat(category!) : null,
       category_source: proposed ? (verified ? 'manual' : 'claude') : null,
       verified: proposed && verified, note: null,
-      ignored: false, shared: false, payback_for: null, paid_back: 0, my_share: null, payback_expense_ids: null, ...extra,
+      ignored: false, shared: false, payback_for: null, paid_back: 0, my_share: null, payback_expense_ids: null, spread_months: null, spread_start: null, spread_end: null, ...extra,
     });
   };
   const pick = <T,>(xs: T[]) => xs[Math.floor(r() * xs.length)];
@@ -92,6 +92,11 @@ function build() {
       if (r() < 0.02) add(date, 2, 'Refund (sample)', 30 + r() * 100, 'Shopping');
     }
   }
+  // A two-month electricity bill paid last month, spread over last month and this one.
+  const prev = addMonths(current, -1);
+  add(dayStr(prev, 12), 1, 'Electricity, 2 months (sample)', -490, 'Home', {
+    verified: true, category_source: 'manual', spread_months: 2, spread_start: prev, spread_end: current,
+  });
   // A shared dinner with two paybacks so far (one more friend still owes).
   const dinnerDay = dayStr(current, Math.max(1, Math.min(8, Number(today.slice(8, 10)))));
   add(dinnerDay, 2, 'Group dinner (sample)', -480, 'Going out', { shared: true, my_share: 120, verified: true, category_source: 'manual' });
@@ -170,7 +175,12 @@ export const demoApi: Api = {
   },
   async transactions(from, to) {
     await wait();
-    return copy(db.txns.filter((t) => t.effective_date >= from && t.effective_date <= to));
+    const first = monthOf(from);
+    return copy(
+      db.txns.filter(
+        (t) => (t.effective_date >= from && t.effective_date <= to) || (t.spread_start !== null && t.spread_end !== null && t.spread_start <= to && t.spread_end >= first),
+      ),
+    );
   },
   async reviewQueue() {
     await wait();
@@ -216,6 +226,17 @@ export const demoApi: Api = {
     t.category_source = category === null ? null : 'manual';
     t.verified = category !== null;
     if (note !== null) t.note = note;
+  },
+  async setSpread(id, months, start = null) {
+    const t = db.txns.find((x) => x.id === id);
+    if (!t) return;
+    if (!months || months < 2) {
+      t.spread_months = t.spread_start = t.spread_end = null;
+      return;
+    }
+    t.spread_months = months;
+    t.spread_start = monthOf(start ?? t.effective_date);
+    t.spread_end = addMonths(t.spread_start, months - 1);
   },
   async setIgnored(id, ignored) {
     const t = db.txns.find((x) => x.id === id);

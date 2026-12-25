@@ -39,6 +39,10 @@ export type Txn = {
   paid_back: number; // for a shared expense: total of its linked paybacks
   my_share: number | null; // for a shared expense: the owner's own part, if set
   payback_expense_ids: number[] | null; // for a payback: every shared expense it pays back
+  spread_months: number | null; // counts evenly over this many months, from spread_start
+  spread_start: string | null; // YYYY-MM-01
+  spread_end: string | null; // YYYY-MM-01, last month of the spread
+  portion?: { n: number; of: number; month: string; full: number }; // this month's share of a spread transaction
 };
 
 // One link between a payback (income) and a shared expense. amount null = split automatically;
@@ -82,7 +86,7 @@ export type MarkSuggestion = {
 // Everything the screens need from a data source: Supabase (real) or demo (fake, in memory).
 export interface Api {
   basics(): Promise<Basics>;
-  transactions(from: string, to: string): Promise<Txn[]>; // by effective_date, inclusive
+  transactions(from: string, to: string): Promise<Txn[]>; // by effective_date, inclusive, plus spread ones that reach into the range
   reviewQueue(): Promise<Txn[]>; // not yet verified
   transaction(id: number): Promise<Txn | null>;
   transactionsByIds(ids: number[]): Promise<Txn[]>;
@@ -98,6 +102,7 @@ export interface Api {
   paybackLinks(txn: number): Promise<PaybackLink[]>; // links where txn is the income or the expense
   addPayback(income: number, expense: number, amount: number | null): Promise<void>;
   removePayback(income: number, expense: number): Promise<void>;
+  setSpread(txn: number, months: number | null, start?: string | null): Promise<void>;
   saveCategory(c: { id: number | null; name: string; kind: Kind; color: string | null }): Promise<void>;
   deleteCategory(id: number): Promise<void>;
   savePlan(month: string, netIncome: number, savings: number | null, draft: boolean, amounts: Record<number, number>): Promise<void>;

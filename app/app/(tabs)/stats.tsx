@@ -16,7 +16,7 @@ export default function Stats() {
   const { month } = useMonth();
   const { cats } = useStore();
   const [side, setSide] = useState<Side>('expense');
-  const { txns, error } = useTxns(month, monthEnd(month));
+  const { counted: txns, error } = useTxns(month, monthEnd(month));
   const parts = useMemo(() => slices(txns ?? [], cats, side), [txns, cats, side]);
   const t = useMemo(() => totals(txns ?? [], cats), [txns, cats]);
   const sum = parts.reduce((a, p) => a + p.amount, 0);

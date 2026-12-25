@@ -13,7 +13,7 @@ export default function Budget() {
   const C = useC();
   const { month } = useMonth();
   const { basics, error } = useStore();
-  const { txns } = useTxns(month, monthEnd(month));
+  const { counted: txns } = useTxns(month, monthEnd(month));
   const v = useMemo(() => (basics ? budgetView(month, basics, txns ?? []) : null), [basics, month, txns]);
   const fixed = useMemo(() => (basics ? activeFixedCosts(month, basics.fixedCosts) : []), [basics, month]);
   const monthShare = month === thisMonth() ? Number(todayStr().slice(8, 10)) / daysIn(month) : null;

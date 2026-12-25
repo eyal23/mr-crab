@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 
 import { demoApi } from './demoApi';
 import { isConfigured, supabaseApi } from './supabaseApi';
+import { counted } from './calc';
 import type { Api, Basics, Category, MarkSuggestion, Txn } from './types';
 
 // Demo mode: a build with EXPO_PUBLIC_DEMO=1, or a build with no Supabase settings.
@@ -66,7 +67,9 @@ export function useStore(): Store {
 }
 
 // Transactions for a date range, refetched after every change.
-export function useTxns(from: string, to: string): { txns: Txn[] | null; error: string | null } {
+// txns: real payments dated in the range (for lists). counted: what counts in the range, with spread
+// transactions split into their monthly shares (for totals, stats and budget).
+export function useTxns(from: string, to: string): { txns: Txn[] | null; counted: Txn[] | null; error: string | null } {
   const { version } = useStore();
   const [txns, setTxns] = useState<Txn[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -80,7 +83,9 @@ export function useTxns(from: string, to: string): { txns: Txn[] | null; error: 
       live = false;
     };
   }, [from, to, version]);
-  return { txns, error };
+  const inRange = useMemo(() => (txns ? txns.filter((t) => t.effective_date >= from && t.effective_date <= to) : null), [txns, from, to]);
+  const cnt = useMemo(() => (txns ? counted(txns, from, to) : null), [txns, from, to]);
+  return { txns: inRange, counted: cnt, error };
 }
 
 export function useReviewQueue(): Txn[] | null {

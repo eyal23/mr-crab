@@ -1,4 +1,4 @@
-import { monthEnd, monthOf } from './dates';
+import { addMonths, monthEnd, monthOf } from './dates';
 import type { Basics, Budget, BudgetMonth, Category, FixedCost, Txn } from './types';
 
 // Excluded categories (card bill payment, own transfers, savings) count as neither income nor spending,
@@ -20,6 +20,40 @@ export function sharedStatus(t: Txn): { back: number; open: number | null; resol
   if (t.my_share === null) return { back, open: null, resolved: false };
   const open = Math.max(0, -t.charged_amount - t.my_share - back);
   return { back, open, resolved: open < 0.005 };
+}
+
+// Split an amount into n even parts (to the agora); the last part takes the rounding remainder.
+function part(x: number, i: number, n: number): number {
+  const base = Math.round((x / n) * 100) / 100;
+  return i === n - 1 ? Math.round((x - base * (n - 1)) * 100) / 100 : base;
+}
+
+// What counts in a date range: transactions dated in it, with every spread transaction replaced by
+// its share for each month of the range that it covers. Totals, stats and budget use this; lists
+// of real payments use the transactions themselves.
+export function counted(txns: Txn[], from: string, to: string): Txn[] {
+  const first = monthOf(from);
+  const out: Txn[] = [];
+  for (const t of txns) {
+    if (!t.spread_months || !t.spread_start) {
+      if (t.effective_date >= from && t.effective_date <= to) out.push(t);
+      continue;
+    }
+    const n = t.spread_months;
+    for (let i = 0; i < n; i++) {
+      const m = addMonths(t.spread_start, i);
+      if (m < first || m > to) continue;
+      out.push({
+        ...t,
+        charged_amount: part(t.charged_amount, i, n),
+        paid_back: part(t.paid_back, i, n),
+        my_share: t.my_share === null ? null : part(t.my_share, i, n),
+        effective_date: m === monthOf(t.effective_date) ? t.effective_date : m,
+        portion: { n: i + 1, of: n, month: m, full: t.charged_amount },
+      });
+    }
+  }
+  return out;
 }
 
 export type Totals = { income: number; expense: number; total: number };

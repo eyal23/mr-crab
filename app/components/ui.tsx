@@ -4,7 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, Vie
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
 
-import { addMonths, monthLabel } from '@/lib/dates';
+import { addMonths, monthLabel, shortMonth } from '@/lib/dates';
 import { sharedStatus } from '@/lib/calc';
 import { accountName, foreign, money } from '@/lib/format';
 import { isDemo, useMonth } from '@/lib/store';
@@ -224,6 +224,7 @@ export function TxnRow({ t, cats, onPress }: { t: Txn; cats: Map<number, Categor
   const muted = t.ignored || c?.kind === 'excluded' || t.payback_for !== null;
   const color = muted ? C.textFaint : t.charged_amount >= 0 ? C.income : C.expense;
   const tag = txnTag(t);
+  const spread = spreadTag(t);
   return (
     <Pressable onPress={onPress ?? (() => router.push(`/txn/${t.id}`))} style={[s.row, { borderTopColor: C.border }, t.ignored && { opacity: 0.6 }]}>
       <View style={{ width: 96, flexDirection: 'row', alignItems: 'center' }}>
@@ -243,17 +244,27 @@ export function TxnRow({ t, cats, onPress }: { t: Txn; cats: Map<number, Categor
           {t.status === 'pending' ? ' · pending' : ''}
           {t.original_currency && t.original_currency !== 'ILS' && t.original_amount !== null ? ` · ${foreign(t.original_amount, t.original_currency)}` : ''}
         </Text>
-        {tag ? (
-          <View style={{ flexDirection: 'row', marginTop: 4 }}>
-            <View style={{ backgroundColor: tag.tone === 'ok' ? C.ok : tag.tone === 'warn' ? C.warn : C.chip, borderRadius: 5, paddingHorizontal: 6, paddingVertical: 1 }}>
-              <Text style={{ color: tag.tone === 'plain' ? C.textDim : '#1C1D21', fontSize: 11, fontWeight: '700' }}>{tag.text}</Text>
-            </View>
+        {tag || spread ? (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 4, gap: 4 }}>
+            {[tag, spread].filter((x): x is NonNullable<typeof tag> => x !== null).map((x) => (
+              <View key={x.text} style={{ backgroundColor: x.tone === 'ok' ? C.ok : x.tone === 'warn' ? C.warn : C.chip, borderRadius: 5, paddingHorizontal: 6, paddingVertical: 1 }}>
+                <Text style={{ color: x.tone === 'plain' ? C.textDim : '#1C1D21', fontSize: 11, fontWeight: '700' }}>{x.text}</Text>
+              </View>
+            ))}
           </View>
         ) : null}
       </View>
       <Text style={{ color, fontSize: 15, fontWeight: '600', textDecorationLine: t.ignored ? 'line-through' : 'none' }}>{money(t.charged_amount)}</Text>
     </Pressable>
   );
+}
+
+// The label for a transaction spread over months: on a month's share, which month of how many;
+// on the real payment, the months it covers.
+export function spreadTag(t: Txn): { text: string; tone: 'plain' } | null {
+  if (t.portion) return { text: `Month ${t.portion.n} of ${t.portion.of} · ${money(t.portion.full)} total`, tone: 'plain' };
+  if (!t.spread_months || !t.spread_start || !t.spread_end) return null;
+  return { text: `Spread ${shortMonth(t.spread_start)}–${shortMonth(t.spread_end)} (${t.spread_months} months)`, tone: 'plain' };
 }
 
 // The small label under a transaction: ignored, payback, or how a shared expense stands.

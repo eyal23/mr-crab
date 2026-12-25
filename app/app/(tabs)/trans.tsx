@@ -15,8 +15,8 @@ export default function Trans() {
   const { month } = useMonth();
   const { cats } = useStore();
   const [view, setView] = useState<View_>('daily');
-  const { txns, error } = useTxns(month, monthEnd(month));
-  const t = useMemo(() => totals(txns ?? [], cats), [txns, cats]);
+  const { txns, counted, error } = useTxns(month, monthEnd(month));
+  const t = useMemo(() => totals(counted ?? [], cats), [counted, cats]);
   return (
     <Screen
       scroll={false}
@@ -145,7 +145,7 @@ function Monthly({ onPick }: { onPick: () => void }) {
   const { month, setMonth } = useMonth();
   const { cats } = useStore();
   const year = month.slice(0, 4);
-  const { txns } = useTxns(`${year}-01-01`, `${year}-12-31`);
+  const { counted: txns } = useTxns(`${year}-01-01`, `${year}-12-31`);
   const rows = useMemo(() => {
     const m = new Map<string, Txn[]>();
     for (const t of txns ?? []) {

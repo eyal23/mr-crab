@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { SharedSection } from '@/components/SharedSection';
+import { SpreadSection } from '@/components/SpreadSection';
 import { Button, Card, CategoryChip, Field, Label, Screen, TitleBar } from '@/components/ui';
 import { dateLabel } from '@/lib/dates';
 import { accountName, foreign, money } from '@/lib/format';
@@ -71,6 +72,7 @@ export default function TxnDetail() {
         ) : null}
       </Card>
       <SharedSection t={t} />
+      <SpreadSection t={t} />
       <Button kind="plain" title="Done" style={{ margin: 12 }} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
     </Screen>
   );

@@ -14,7 +14,7 @@ export default function CategoryMonth() {
   const C = useC();
   const { id, month, side } = useLocalSearchParams<{ id: string; month: string; side: 'expense' | 'income' }>();
   const { cats } = useStore();
-  const { txns } = useTxns(month, monthEnd(month));
+  const { counted: txns } = useTxns(month, monthEnd(month));
   const catId = id === 'none' ? null : Number(id);
   const list = useMemo(
     () =>
